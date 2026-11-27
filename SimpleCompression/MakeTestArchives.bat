@@ -195,6 +195,12 @@ if not exist "%INPUT%\data\lang\rus\messages.ini" (
 if not exist "%INPUT%\common\repeated.txt" (
   for /L %%N in (1,1,1500) do >>"%INPUT%\common\repeated.txt" echo Repeated test data line for SREP compression.
 )
+
+if not exist "%INPUT%\root.txt" exit /b 1
+if not exist "%INPUT%\data\lang\eng\messages.ini" exit /b 1
+if not exist "%INPUT%\data\lang\eng\subfolder\help.txt" exit /b 1
+if not exist "%INPUT%\data\lang\rus\messages.ini" exit /b 1
+if not exist "%INPUT%\common\repeated.txt" exit /b 1
 exit /b 0
 
 :success
