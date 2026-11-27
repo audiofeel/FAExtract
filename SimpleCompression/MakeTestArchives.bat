@@ -93,6 +93,8 @@ goto :success
 :CreatePlain
 echo.
 echo [1/1] Creating data1.arc without SREP...
+if exist "%OUTPUT%\data1.arc" del /f /q "%OUTPUT%\data1.arc" >nul
+if exist "%OUTPUT%\data1.arc" exit /b 1
 pushd "%INPUT%" || exit /b 1
 "%ARC%" a --config "%ARCINI%" -i1 -r -ed -m5 "%OUTPUT%\data1.arc" "*"
 set "RC=%ERRORLEVEL%"
@@ -111,6 +113,8 @@ if not exist "%SREP%" (
 )
 echo.
 echo [1/1] Creating data2.arc with SREP + LZMA...
+if exist "%OUTPUT%\data2.arc" del /f /q "%OUTPUT%\data2.arc" >nul
+if exist "%OUTPUT%\data2.arc" exit /b 1
 pushd "%INPUT%" || exit /b 1
 "%ARC%" a --config "%ARCINI%" -i1 -r -ed -m=srep+lzma "%OUTPUT%\data2.arc" "*"
 set "RC=%ERRORLEVEL%"
@@ -122,6 +126,8 @@ exit /b 0
 :CreateFolder
 echo.
 echo [1/1] Creating data3.arc with the archive path data\lang\eng...
+if exist "%OUTPUT%\data3.arc" del /f /q "%OUTPUT%\data3.arc" >nul
+if exist "%OUTPUT%\data3.arc" exit /b 1
 pushd "%INPUT%" || exit /b 1
 "%ARC%" a --config "%ARCINI%" -i1 -r -ed -m5 "%OUTPUT%\data3.arc" "data"
 set "RC=%ERRORLEVEL%"
