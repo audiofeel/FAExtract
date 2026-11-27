@@ -1,5 +1,9 @@
 # FAExtract
 
+<p align="center">
+  <img src="Images/FAExtract.svg" alt="FAExtract" width="160">
+</p>
+
 **FAExtract** — библиотека DLL на Delphi для распаковки архивов FreeArc в установщиках **Inno Setup 7 и новее**.
 
 FAExtract управляет очередью архивов, анализирует их содержимое, выполняет распаковку и предоставляет Inno Setup интерфейс для получения прогресса и управления процессом. В качестве движка распаковки используется отдельная библиотека `unarc.dll` из проекта [FreeArc-C](https://github.com/seb3773/freearc-c).
