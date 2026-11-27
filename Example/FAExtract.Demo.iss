@@ -278,7 +278,9 @@ begin
   if AddCode = FAEXTRACT_OK then
     AddCode := Extractor.AddArchive(ExpandConstant('{src}\{#Archive2}'), PasswordValue);
   if AddCode = FAEXTRACT_OK then
-    AddCode := Extractor.AddArchive(ExpandConstant('{src}\{#Archive3}'), PasswordValue);
+    { data3.arc contains data\lang\eng; this call tests AddArchiveFolder. }
+    AddCode := Extractor.AddArchiveFolder(
+      ExpandConstant('{src}\{#Archive3}'), PasswordValue, 'data\lang\eng');
 
   if AddCode <> FAEXTRACT_OK then
   begin
