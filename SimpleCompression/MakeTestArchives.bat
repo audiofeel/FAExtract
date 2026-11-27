@@ -112,6 +112,7 @@ echo Created: "%OUTPUT%\data1.arc"
 exit /b 0
 
 :CreateSrep
+set "FAILED_STAGE=data2.arc creation (SREP + LZMA)"
 if not exist "%SREP%" (
   echo.
   echo [ERROR] srep64.exe was not found:
@@ -123,7 +124,6 @@ echo.
 echo [1/1] Creating data2.arc with SREP + LZMA...
 if exist "%OUTPUT%\data2.arc" del /f /q "%OUTPUT%\data2.arc" >nul
 if exist "%OUTPUT%\data2.arc" exit /b 1
-set "FAILED_STAGE=data2.arc creation (SREP + LZMA)"
 pushd "%INPUT%" || exit /b 1
 "%ARC%" a --config "%ARCINI%" --logfile="%OUTPUT%\data2.log" -r -ed -m srep+lzma "%OUTPUT%\data2.arc" "*"
 set "RC=%ERRORLEVEL%"
