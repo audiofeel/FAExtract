@@ -4,7 +4,7 @@ title FAExtract - SimpleCompression test archives
 
 rem ---------------------------------------------------------------------------
 rem Paths. Put arc.exe and srep64.exe into the Tools folder.
-rem unarc.exe is optional and is used to test/list the created archives.
+rem arc.exe also verifies and lists archives after creation.
 rem ---------------------------------------------------------------------------
 set "ROOT=%~dp0"
 set "INPUT=%ROOT%Input"
@@ -12,7 +12,6 @@ set "OUTPUT=%ROOT%Output"
 set "TOOLS=%ROOT%Tools"
 set "ARC=%TOOLS%\arc.exe"
 set "SREP=%TOOLS%\srep64.exe"
-set "UNARC="
 set "ARCINI=%ROOT%arc.ini"
 
 if not exist "%TOOLS%" mkdir "%TOOLS%"
@@ -34,19 +33,13 @@ if not exist "%ARC%" (
   set "ARC=arc.exe"
 )
 
-if exist "%TOOLS%\unarc.exe" set "UNARC=%TOOLS%\unarc.exe"
-if not defined UNARC (
-  where unarc.exe >nul 2>nul
-  if not errorlevel 1 set "UNARC=unarc.exe"
-)
-
 if not exist "%ARCINI%" (
   echo [ERROR] arc.ini not found:
   echo   "%ARCINI%"
   goto :finish_error
 )
 
-rem Make SREP visible to arc.exe and unarc.exe.
+rem Make SREP visible to arc.exe for archive creation and verification.
 set "PATH=%TOOLS%;%PATH%"
 
 call :PrepareTestData
@@ -168,17 +161,13 @@ echo Created: "%OUTPUT%\data3.arc"
 exit /b 0
 
 :VerifyArchive
-if not defined UNARC (
-  echo [INFO] unarc.exe was not found. Archive test/list was skipped.
-  exit /b 0
-)
 echo.
 echo Testing archive integrity: "%~1"
-"%UNARC%" t --config "%ARCINI%" "%~1"
+"%ARC%" t --config "%ARCINI%" "%~1"
 if errorlevel 1 exit /b 1
 echo.
 echo Archive contents:
-"%UNARC%" l --config "%ARCINI%" "%~1"
+"%ARC%" l --config "%ARCINI%" "%~1"
 if errorlevel 1 exit /b 1
 exit /b 0
 
@@ -200,8 +189,8 @@ if not exist "%INPUT%\data\lang\eng\subfolder\help.txt" (
 )
 if not exist "%INPUT%\data\lang\rus\messages.ini" (
   >"%INPUT%\data\lang\rus\messages.ini" echo [Messages]
-  >>"%INPUT%\data\lang\rus\messages.ini" echo Welcome=Добро пожаловать
-  >>"%INPUT%\data\lang\rus\messages.ini" echo Exit=Выход
+  >>"%INPUT%\data\lang\rus\messages.ini" echo Welcome=Dobro pozhalovat
+  >>"%INPUT%\data\lang\rus\messages.ini" echo Exit=Vyhod
 )
 if not exist "%INPUT%\common\repeated.txt" (
   for /L %%N in (1,1,1500) do >>"%INPUT%\common\repeated.txt" echo Repeated test data line for SREP compression.
