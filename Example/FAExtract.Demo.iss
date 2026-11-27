@@ -1,16 +1,15 @@
 ; =============================================================================
 ; FAExtract.Demo.iss
 ; Stock Inno Setup UI test for FAExtract.dll.
-; Uses only standard Inno Setup wizard controls; no timer-based progress polling.
+; Uses only the standard Inno Setup wizard controls; no timer-based progress polling.
 ; Requires Inno Setup 7.x, 64-bit Setup.
 ; =============================================================================
 
-#define FAExtractDllPath "..\Win64\Release\FAExtract.dll"
+#define FAExtractDllPath ".\Win64\Release\FAExtract.dll"
 #define FreeArcFilesDir "Files\FreeArc"
 #define Archive1 "data1.arc"
 #define Archive2 "data2.arc"
 #define Archive3 "data3.arc"
-#define UseSrep true
 
 [Setup]
 AppId={{6AA2D0E2-8A56-4695-A4A1-C66D19705FE9}
@@ -38,9 +37,7 @@ Source: "{#FAExtractDllPath}"; DestName: "FAExtract.dll"; Flags: dontcopy
 ; arc.ini and external codec executables must be beside unarc.dll.
 Source: "{#FreeArcFilesDir}\unarc.dll"; Flags: dontcopy
 Source: "{#FreeArcFilesDir}\arc.ini"; Flags: dontcopy
-#if UseSrep
 Source: "{#FreeArcFilesDir}\srep64.exe"; Flags: dontcopy
-#endif
 
 [Code]
 #include "FAExtract.Handle.iss"
@@ -165,8 +162,7 @@ begin
       ' / ' + IntToStr(P.ArchiveCount) + ': ' + ExtractFileName(ArchiveName);
 
   if FileName <> '' then
-    ProgressPage.Msg2Label.Caption := ProgressPage.Msg2Label.Caption +
-      #13#10 + 'Файл: ' + FileName;
+    ProgressPage.Msg2Label.Caption := ProgressPage.Msg2Label.Caption + #13#10 + 'Файл: ' + FileName;
 
   ProgressPage.SetProgress(Round(P.OverallPercent), 100);
   OverallProgressLabel.Caption := 'Общий прогресс: ' +
@@ -275,17 +271,12 @@ begin
   Extractor.ClearArchives;
   PasswordValue := PasswordPage.Values[0];
 
-  { Архивы читаются напрямую из каталога, где расположен Setup.exe.
-    Они не встраиваются в Setup и не копируются в {tmp}. }
+// Архивы читаются напрямую из каталога, где расположен Setup.exe. Они не встраиваются в Setup и не копируются в {tmp}.
   AddCode := Extractor.AddArchive(ExpandConstant('{src}\{#Archive1}'), PasswordValue);
-#if UseSrep
   if AddCode = FAEXTRACT_OK then
     AddCode := Extractor.AddArchive(ExpandConstant('{src}\{#Archive2}'), PasswordValue);
-#endif
   if AddCode = FAEXTRACT_OK then
-    { data3.arc contains data\lang\eng; this call tests AddArchiveFolder. }
-    AddCode := Extractor.AddArchiveFolder(
-      ExpandConstant('{src}\{#Archive3}'), PasswordValue, 'data\lang\eng');
+    AddCode := Extractor.AddArchive(ExpandConstant('{src}\{#Archive3}'), PasswordValue);
 
   if AddCode <> FAEXTRACT_OK then
   begin
@@ -344,12 +335,10 @@ end;
 
 procedure InitializeWizard;
 begin
-  { Все файлы движка распаковки находятся рядом с FAExtract.dll в {tmp}. }
+// Все файлы движка распаковки находятся рядом с FAExtract.dll в {tmp}.
   ExtractTemporaryFile('unarc.dll');
   ExtractTemporaryFile('arc.ini');
-#if UseSrep
   ExtractTemporaryFile('srep64.exe');
-#endif
 
   Extractor := InitFAExtract;
   if Extractor = nil then

@@ -1,9 +1,9 @@
-; =============================================================================
-; FAExtract.Handle.iss
-; Pascal Script declarations for FAExtract.dll
-; Requires Inno Setup 7.x, 64-bit Setup.
-; Include this file from the [Code] section.
-; =============================================================================
+// =============================================================================
+// FAExtract.Handle.iss
+// Pascal Script declarations for FAExtract.dll
+// Requires Inno Setup 7.x, 64-bit Setup.
+// Include this file from the [Code] section.
+// =============================================================================
 
 #if VER < 0x07000000
   #error FAExtract requires Inno Setup 7.0.0 or higher.
