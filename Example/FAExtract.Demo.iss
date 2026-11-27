@@ -10,6 +10,7 @@
 #define Archive1 "data1.arc"
 #define Archive2 "data2.arc"
 #define Archive3 "data3.arc"
+#define UseSrep true
 
 [Setup]
 AppId={{6AA2D0E2-8A56-4695-A4A1-C66D19705FE9}
@@ -342,7 +343,9 @@ begin
   { Все файлы движка распаковки находятся рядом с FAExtract.dll в {tmp}. }
   ExtractTemporaryFile('unarc.dll');
   ExtractTemporaryFile('arc.ini');
+#if UseSrep
   ExtractTemporaryFile('srep64.exe');
+#endif
 
   Extractor := InitFAExtract;
   if Extractor = nil then
