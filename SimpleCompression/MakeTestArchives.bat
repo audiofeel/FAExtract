@@ -126,7 +126,7 @@ echo [1/1] Creating data2.arc with SREP + LZMA...
 if exist "%OUTPUT%\data2.arc" del /f /q "%OUTPUT%\data2.arc" >nul
 if exist "%OUTPUT%\data2.arc" exit /b 1
 pushd "%INPUT%" || exit /b 1
-"%ARC%" a --config "%ARCINI%" -r -ed -m=srep+lzma "%OUTPUT%\data2.arc" "*"
+"%ARC%" a --config "%ARCINI%" -r -ed -m srep+lzma "%OUTPUT%\data2.arc" "*"
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" exit /b %RC%
