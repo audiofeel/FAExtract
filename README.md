@@ -141,7 +141,7 @@ FAExtract собирается как Win64 DLL. Для вызова из Inno S
 - упаковку и порядок полей `TFAExtractProgress` и `TFAExtractArchiveInfo`;
 - тип callback `TFAExtractProgressEvent = procedure of object`.
 
-**В текущем репозитории находятся исходники DLL и проект RAD Studio. Готовый Inno Setup `.iss` wrapper и демонстрационный установщик в репозиторий не входят.** Их объявления должны соответствовать интерфейсу, описанному выше.
+Готовые объявления интерфейса и демонстрационный установщик для чистого Inno Setup 7.x находятся в каталоге [`Example`](Example/README.md): `FAExtract.Handle.iss` и `FAExtract.Demo.iss`. В примере используется штатный интерфейс Inno Setup и прямой вызов `ExtractAll(OutputDir, @ExtractProgressCallback)` — без таймера и без периодического опроса прогресса.
 
 ## Сборка FAExtract
 
