@@ -29,18 +29,18 @@
 Для `data3.arc` в архиве сохраняется путь:
 
 ```text
-data\\lang\\eng\\messages.ini
-data\\lang\\eng\\subfolder\\help.txt
-data\\lang\\rus\\messages.ini
+data\lang\\eng\\messages.ini
+data\lang\\eng\\subfolder\\help.txt
+data\lang\\rus\\messages.ini
 ```
 
 Это позволяет проверить выборочную распаковку английской локализации:
 
 ```pascal
 Extractor.AddArchiveFolder(
-  ExpandConstant('{src}\\data3.arc'),
+  ExpandConstant('{src}\data3.arc'),
   PasswordValue,
-  'data\\lang\\eng');
+  'data\lang\\eng');
 ```
 
 ## Подготовка
@@ -72,4 +72,4 @@ Extractor.AddArchiveFolder(
 
 В текущих командах `-i1` отсутствует: входная маска `*` обрабатывает всё содержимое `Input`, а команда для `data3.arc` передаёт каталог `data` целиком.
 
-Для `data3.arc` используется рабочий каталог `Input` и аргумент `data`, поэтому префикс `data\\` сохраняется внутри архива. `-ep1` не используется — он удалил бы первый компонент пути, необходимый для `FolderInArchive = 'data\\lang\\eng'`.
+Для `data3.arc` используется рабочий каталог `Input` и аргумент `data`, поэтому префикс `data\\` сохраняется внутри архива. `-ep1` не используется — он удалил бы первый компонент пути, необходимый для `FolderInArchive = 'data\lang\\eng'`.
