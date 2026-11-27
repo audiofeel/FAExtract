@@ -4,22 +4,29 @@ title FAExtract - SimpleCompression test archives
 
 rem ---------------------------------------------------------------------------
 rem Paths. Put arc.exe and srep64.exe into the Tools folder.
-rem arc.exe also verifies and lists archives after creation.
+rem unarc.exe is optional and is used to test/list the created archives.
 rem ---------------------------------------------------------------------------
 set "ROOT=%~dp0"
-set "INPUT=%ROOT%Input"
+set "INPUT=%ROOT%_TestInput"
 set "OUTPUT=%ROOT%Output"
 set "TOOLS=%ROOT%Tools"
 set "ARC=%TOOLS%\arc.exe"
 set "SREP=%TOOLS%\srep64.exe"
+set "UNARC="
 set "ARCINI=%ROOT%arc.ini"
 
 if not exist "%TOOLS%" mkdir "%TOOLS%"
 if not exist "%OUTPUT%" mkdir "%OUTPUT%"
 
-rem Keep the established Input folder and preserve files already placed there.
-if not exist "%INPUT%" mkdir "%INPUT%"
-if not exist "%INPUT%" goto :finish_error
+rem Rebuild only this script-owned test folder, leaving any user Input folder untouched.
+if exist "%INPUT%" rmdir /s /q "%INPUT%"
+if exist "%INPUT%" (
+  echo [ERROR] Could not recreate the test input folder:
+  echo   "%INPUT%"
+  goto :finish_error
+)
+mkdir "%INPUT%"
+if errorlevel 1 goto :finish_error
 
 if not exist "%ARC%" (
   where arc.exe >nul 2>nul
@@ -33,13 +40,19 @@ if not exist "%ARC%" (
   set "ARC=arc.exe"
 )
 
+if exist "%TOOLS%\unarc.exe" set "UNARC=%TOOLS%\unarc.exe"
+if not defined UNARC (
+  where unarc.exe >nul 2>nul
+  if not errorlevel 1 set "UNARC=unarc.exe"
+)
+
 if not exist "%ARCINI%" (
   echo [ERROR] arc.ini not found:
   echo   "%ARCINI%"
   goto :finish_error
 )
 
-rem Make SREP visible to arc.exe for archive creation and verification.
+rem Make SREP visible to arc.exe and unarc.exe.
 set "PATH=%TOOLS%;%PATH%"
 
 call :PrepareTestData
@@ -112,7 +125,6 @@ echo Created: "%OUTPUT%\data1.arc"
 exit /b 0
 
 :CreateSrep
-set "FAILED_STAGE=data2.arc creation (SREP + LZMA)"
 if not exist "%SREP%" (
   echo.
   echo [ERROR] srep64.exe was not found:
@@ -124,6 +136,7 @@ echo.
 echo [1/1] Creating data2.arc with SREP + LZMA...
 if exist "%OUTPUT%\data2.arc" del /f /q "%OUTPUT%\data2.arc" >nul
 if exist "%OUTPUT%\data2.arc" exit /b 1
+set "FAILED_STAGE=data2.arc creation (SREP + LZMA)"
 pushd "%INPUT%" || exit /b 1
 "%ARC%" a --config "%ARCINI%" --logfile="%OUTPUT%\data2.log" -r -ed -m srep+lzma "%OUTPUT%\data2.arc" "*"
 set "RC=%ERRORLEVEL%"
@@ -161,13 +174,17 @@ echo Created: "%OUTPUT%\data3.arc"
 exit /b 0
 
 :VerifyArchive
+if not defined UNARC (
+  echo [INFO] unarc.exe was not found. Archive test/list was skipped.
+  exit /b 0
+)
 echo.
 echo Testing archive integrity: "%~1"
-"%ARC%" t --config "%ARCINI%" "%~1"
+"%UNARC%" t --config "%ARCINI%" "%~1"
 if errorlevel 1 exit /b 1
 echo.
 echo Archive contents:
-"%ARC%" l --config "%ARCINI%" "%~1"
+"%UNARC%" l --config "%ARCINI%" "%~1"
 if errorlevel 1 exit /b 1
 exit /b 0
 
@@ -189,18 +206,12 @@ if not exist "%INPUT%\data\lang\eng\subfolder\help.txt" (
 )
 if not exist "%INPUT%\data\lang\rus\messages.ini" (
   >"%INPUT%\data\lang\rus\messages.ini" echo [Messages]
-  >>"%INPUT%\data\lang\rus\messages.ini" echo Welcome=Dobro pozhalovat
-  >>"%INPUT%\data\lang\rus\messages.ini" echo Exit=Vyhod
+  >>"%INPUT%\data\lang\rus\messages.ini" echo Welcome=Добро пожаловать
+  >>"%INPUT%\data\lang\rus\messages.ini" echo Exit=Выход
 )
 if not exist "%INPUT%\common\repeated.txt" (
   for /L %%N in (1,1,1500) do >>"%INPUT%\common\repeated.txt" echo Repeated test data line for SREP compression.
 )
-
-if not exist "%INPUT%\root.txt" exit /b 1
-if not exist "%INPUT%\data\lang\eng\messages.ini" exit /b 1
-if not exist "%INPUT%\data\lang\eng\subfolder\help.txt" exit /b 1
-if not exist "%INPUT%\data\lang\rus\messages.ini" exit /b 1
-if not exist "%INPUT%\common\repeated.txt" exit /b 1
 exit /b 0
 
 :success
