@@ -11,6 +11,7 @@ FAExtract управляет очередью архивов, анализиру
 - [Требования](#требования)
 - [Зависимость от FreeArc-C](#зависимость-от-freearc-c)
 - [Размещение файлов](#размещение-файлов)
+- [Примеры Inno Setup и создание тестовых архивов](#примеры-inno-setup-и-создание-тестовых-архивов)
 - [Сборка FAExtract](#сборка-faextract)
 - [Интерфейс](#интерфейс)
 - [Коды результата и состояния](#коды-результата-и-состояния)
@@ -142,6 +143,13 @@ FAExtract собирается как Win64 DLL. Для вызова из Inno S
 - тип callback `TFAExtractProgressEvent = procedure of object`.
 
 Готовые объявления интерфейса и демонстрационный установщик для чистого Inno Setup 7.x находятся в каталоге [`Example`](Example/README.md): `FAExtract.Handle.iss` и `FAExtract.Demo.iss`. В примере используется штатный интерфейс Inno Setup и прямой вызов `ExtractAll(OutputDir, @ExtractProgressCallback)` — без таймера и без периодического опроса прогресса.
+
+## Примеры Inno Setup и создание тестовых архивов
+
+- [Example](Example/README.md) — чистый Inno Setup 7.x пример с системными элементами мастера и прямым callback прогресса.
+- [SimpleCompression](SimpleCompression/README.md) — BAT-скрипт для создания `data1.arc` без SREP, `data2.arc` с SREP + LZMA и `data3.arc` с путём `data\lang\eng` для проверки `AddArchiveFolder`.
+
+Бинарные `arc.exe`, `srep64.exe` и `unarc.dll` в репозиторий не включаются; инструкции по их размещению находятся в соответствующих README.
 
 ## Сборка FAExtract
 
