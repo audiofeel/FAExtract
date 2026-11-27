@@ -7,7 +7,7 @@ rem Paths. Put arc.exe and srep64.exe into the Tools folder.
 rem unarc.exe is optional and is used to test/list the created archives.
 rem ---------------------------------------------------------------------------
 set "ROOT=%~dp0"
-set "INPUT=%ROOT%_TestInput"
+set "INPUT=%ROOT%Input"
 set "OUTPUT=%ROOT%Output"
 set "TOOLS=%ROOT%Tools"
 set "ARC=%TOOLS%\arc.exe"
@@ -18,15 +18,9 @@ set "ARCINI=%ROOT%arc.ini"
 if not exist "%TOOLS%" mkdir "%TOOLS%"
 if not exist "%OUTPUT%" mkdir "%OUTPUT%"
 
-rem Rebuild only this script-owned test folder, leaving any user Input folder untouched.
-if exist "%INPUT%" rmdir /s /q "%INPUT%"
-if exist "%INPUT%" (
-  echo [ERROR] Could not recreate the test input folder:
-  echo   "%INPUT%"
-  goto :finish_error
-)
-mkdir "%INPUT%"
-if errorlevel 1 goto :finish_error
+rem Keep the established Input folder and preserve files already placed there.
+if not exist "%INPUT%" mkdir "%INPUT%"
+if not exist "%INPUT%" goto :finish_error
 
 if not exist "%ARC%" (
   where arc.exe >nul 2>nul
