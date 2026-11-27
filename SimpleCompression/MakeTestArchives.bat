@@ -7,7 +7,7 @@ rem Paths. Put arc.exe and srep64.exe into the Tools folder.
 rem unarc.exe is optional and is used to test/list the created archives.
 rem ---------------------------------------------------------------------------
 set "ROOT=%~dp0"
-set "INPUT=%ROOT%Input"
+set "INPUT=%ROOT%_TestInput"
 set "OUTPUT=%ROOT%Output"
 set "TOOLS=%ROOT%Tools"
 set "ARC=%TOOLS%\arc.exe"
@@ -16,8 +16,17 @@ set "UNARC="
 set "ARCINI=%ROOT%arc.ini"
 
 if not exist "%TOOLS%" mkdir "%TOOLS%"
-if not exist "%INPUT%" mkdir "%INPUT%"
 if not exist "%OUTPUT%" mkdir "%OUTPUT%"
+
+rem Rebuild only this script-owned test folder, leaving any user Input folder untouched.
+if exist "%INPUT%" rmdir /s /q "%INPUT%"
+if exist "%INPUT%" (
+  echo [ERROR] Could not recreate the test input folder:
+  echo   "%INPUT%"
+  goto :finish_error
+)
+mkdir "%INPUT%"
+if errorlevel 1 goto :finish_error
 
 if not exist "%ARC%" (
   where arc.exe >nul 2>nul
@@ -104,7 +113,7 @@ echo [1/1] Creating data1.arc without SREP...
 if exist "%OUTPUT%\data1.arc" del /f /q "%OUTPUT%\data1.arc" >nul
 if exist "%OUTPUT%\data1.arc" exit /b 1
 pushd "%INPUT%" || exit /b 1
-"%ARC%" a --config "%ARCINI%" -r -ed -m5 "%OUTPUT%\data1.arc" "*"
+"%ARC%" a --config "%ARCINI%" --logfile="%OUTPUT%\data1.log" -r -ed -m5 "%OUTPUT%\data1.arc" "*"
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" exit /b %RC%
@@ -126,7 +135,7 @@ echo [1/1] Creating data2.arc with SREP + LZMA...
 if exist "%OUTPUT%\data2.arc" del /f /q "%OUTPUT%\data2.arc" >nul
 if exist "%OUTPUT%\data2.arc" exit /b 1
 pushd "%INPUT%" || exit /b 1
-"%ARC%" a --config "%ARCINI%" -r -ed -m srep+lzma "%OUTPUT%\data2.arc" "*"
+"%ARC%" a --config "%ARCINI%" --logfile="%OUTPUT%\data2.log" -r -ed -m srep+lzma "%OUTPUT%\data2.arc" "*"
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" exit /b %RC%
@@ -141,7 +150,7 @@ echo [1/1] Creating data3.arc with the archive path data\lang\eng...
 if exist "%OUTPUT%\data3.arc" del /f /q "%OUTPUT%\data3.arc" >nul
 if exist "%OUTPUT%\data3.arc" exit /b 1
 pushd "%INPUT%" || exit /b 1
-"%ARC%" a --config "%ARCINI%" -r -ed -m5 "%OUTPUT%\data3.arc" "data"
+"%ARC%" a --config "%ARCINI%" --logfile="%OUTPUT%\data3.log" -r -ed -m5 "%OUTPUT%\data3.arc" "data"
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" exit /b %RC%
