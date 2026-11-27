@@ -25,10 +25,10 @@ FAExtract.Demo.iss по умолчанию берёт FAExtract.dll из \`../Wi
 
 Положи x64 \`unarc.dll\` в \`Example/Files/FreeArc\`. Файл \`arc.ini\` с регистрацией внешнего SREP-компрессора уже находится в этом каталоге. Для распаковки архива, созданного с SREP, также положи туда \`srep64.exe\`.
 
-Макрос \`UseSrep\` в начале ISS управляет включением \`srep64.exe\` в установщик:
+Макрос \`UseSrep\` в начале ISS управляет включением SREP-архива в тест:
 
-- \`#define UseSrep true\` — компиляция требует \`srep64.exe\`; подходит для проверки \`data2.arc\`.
-- \`#define UseSrep false\` — \`srep64.exe\` не включается; используй для архивов без SREP.
+- \`#define UseSrep true\` — компиляция требует \`srep64.exe\`; в очередь добавляется \`data2.arc\`.
+- \`#define UseSrep false\` — \`srep64.exe\` не включается, а \`data2.arc\` не добавляется в очередь. Для запуска нужны только \`data1.arc\` и \`data3.arc\`.
 
 ## Создание тестовых архивов
 
@@ -36,30 +36,32 @@ FAExtract.Demo.iss по умолчанию берёт FAExtract.dll из \`../Wi
 
 | Архив | Содержимое и метод | Что проверяет |
 |---|---|---|
-| \`data1.arc\` | Всё тестовое дерево, FreeArc \`-m5\`, без SREP | Обычное добавление архива |
-| \`data2.arc\` | Всё тестовое дерево, \`srep+lzma\` | Распаковку с внешним SREP |
-| \`data3.arc\` | Только каталог \`data\`, без SREP | Выборочную распаковку через \`AddArchiveFolder\` |
+| \`data1.arc\` | Всё содержимое \`Input\`, FreeArc \`-m5\`, без SREP | Обычное добавление архива |
+| \`data2.arc\` | Всё содержимое \`Input\`, \`srep+lzma\` | Распаковку с внешним SREP |
+| \`data3.arc\` | Только каталог \`Input/data\`, без SREP | Выборочную распаковку через \`AddArchiveFolder\` |
 
-После создания скопируй \`SimpleCompression/Output/data1.arc\`, \`data2.arc\` и \`data3.arc\` рядом с собранным Setup.exe. Архивы не встраиваются в установщик и не копируются в \`{tmp}\`.
+BAT не очищает и не переименовывает \`Input\`. Он добавляет только отсутствующие демонстрационные файлы, не перезаписывая уже существующие. Перед повторным созданием удаляется только соответствующий старый архив в \`Output\`.
+
+После создания скопируй \`SimpleCompression/Output/data1.arc\` и \`data3.arc\` рядом с собранным Setup.exe. При \`UseSrep=true\` дополнительно скопируй \`data2.arc\`. Архивы не встраиваются в установщик и не копируются в \`{tmp}\`.
 
 В \`data3.arc\` сохраняется путь:
 
 \`\`\`text
-data\lang\eng\messages.ini
-data\lang\eng\subfolder\help.txt
-data\lang\rus\messages.ini
+data\\lang\\eng\\messages.ini
+data\\lang\\eng\\subfolder\\help.txt
+data\\lang\\rus\\messages.ini
 \`\`\`
 
 Поэтому третий архив в демо добавляется так:
 
 \`\`\`pascal
 Extractor.AddArchiveFolder(
-  ExpandConstant('{src}\data3.arc'),
+  ExpandConstant('{src}\\data3.arc'),
   PasswordValue,
-  'data\lang\eng');
+  'data\\lang\\eng');
 \`\`\`
 
-Это тестирует выбор только \`data\lang\eng\`, а не полную распаковку \`data3.arc\`.
+Это тестирует выбор только \`data\\lang\\eng\`, а не полную распаковку \`data3.arc\`.
 
 ## Запуск
 
@@ -74,8 +76,8 @@ Extractor.AddArchiveFolder(
 
 ## Поведение текущей реализации FAExtract
 
-- В очередь добавляются \`data1.arc\`, \`data2.arc\` и выборочная папка \`data\lang\eng\` из \`data3.arc\`.
-- Введённый пароль передаётся каждому архиву.
+- Всегда добавляются \`data1.arc\` и выборочная папка \`data\\lang\\eng\` из \`data3.arc\`; \`data2.arc\` добавляется только при \`UseSrep=true\`.
+- Введённый пароль передаётся каждому добавленному архиву.
 - Ответ на событие \`password?\` внутри FAExtract — \`n\`: интерактивный повторный запрос пароля не показывается.
 - Ответ на событие \`overwrite?\` — \`y\`: существующие файлы перезаписываются.
 - \`unarc.dll\`, \`arc.ini\` и (при \`UseSrep=true\`) внешний кодек извлекаются в \`{tmp}\` до создания объекта FAExtract. FAExtract загружает \`unarc.dll\` из каталога своей DLL, поэтому эти файлы оказываются рядом.
