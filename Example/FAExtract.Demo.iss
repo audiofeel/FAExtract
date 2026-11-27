@@ -38,7 +38,9 @@ Source: "{#FAExtractDllPath}"; DestName: "FAExtract.dll"; Flags: dontcopy
 ; arc.ini and external codec executables must be beside unarc.dll.
 Source: "{#FreeArcFilesDir}\unarc.dll"; Flags: dontcopy
 Source: "{#FreeArcFilesDir}\arc.ini"; Flags: dontcopy
+#if UseSrep
 Source: "{#FreeArcFilesDir}\srep64.exe"; Flags: dontcopy
+#endif
 
 [Code]
 #include "FAExtract.Handle.iss"
