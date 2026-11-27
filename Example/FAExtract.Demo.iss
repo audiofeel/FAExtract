@@ -278,8 +278,10 @@ begin
   { Архивы читаются напрямую из каталога, где расположен Setup.exe.
     Они не встраиваются в Setup и не копируются в {tmp}. }
   AddCode := Extractor.AddArchive(ExpandConstant('{src}\{#Archive1}'), PasswordValue);
+#if UseSrep
   if AddCode = FAEXTRACT_OK then
     AddCode := Extractor.AddArchive(ExpandConstant('{src}\{#Archive2}'), PasswordValue);
+#endif
   if AddCode = FAEXTRACT_OK then
     { data3.arc contains data\lang\eng; this call tests AddArchiveFolder. }
     AddCode := Extractor.AddArchiveFolder(
