@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0.12" y2="1">
+      <stop offset="0" stop-color="#ffe77a"/>
+      <stop offset="0.48" stop-color="#f5b52f"/>
+      <stop offset="1" stop-color="#d98519"/>
+    </linearGradient>
+    <linearGradient id="goldPanel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe88a"/>
+      <stop offset="1" stop-color="#e99a20"/>
+    </linearGradient>
+    <linearGradient id="brown" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a4b16"/>
+      <stop offset="0.5" stop-color="#65330e"/>
+      <stop offset="1" stop-color="#48250d"/>
+    </linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7f9fa"/>
+      <stop offset="0.45" stop-color="#cbd1d5"/>
+      <stop offset="1" stop-color="#8e979e"/>
+    </linearGradient>
+    <linearGradient id="silverSlot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7c858c"/>
+      <stop offset="1" stop-color="#41494f"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Original FreeArc folder silhouette, redrawn as clean vector geometry. -->
+  <path d="M34 136
+           Q34 112 58 112
+           H191
+           Q204 112 215 123
+           L244 151
+           H452
+           Q478 151 478 177
+           V426
+           Q478 452 452 452
+           H60
+           Q34 452 34 426 Z"
+        fill="url(#gold)" stroke="#75400f" stroke-width="13" stroke-linejoin="round"/>
+
+  <!-- Three horizontal archive panels. -->
+  <path d="M43 163 H469 V220 H43 Z" fill="url(#goldPanel)"/>
+  <path d="M43 273 H469 V329 H43 Z" fill="url(#goldPanel)"/>
+  <path d="M43 383 H469 V426 Q469 443 452 443 H60 Q43 443 43 426 Z" fill="url(#goldPanel)"/>
+
+  <!-- Dark separator bands matching the original icon. -->
+  <path d="M40 218 H472 V276 H40 Z" fill="url(#brown)"/>
+  <path d="M40 328 H472 V386 H40 Z" fill="url(#brown)"/>
+  <path d="M46 224 H466" stroke="#a86a2a" stroke-width="4" opacity=".55"/>
+  <path d="M46 334 H466" stroke="#a86a2a" stroke-width="4" opacity=".55"/>
+
+  <!-- Two simple metal catches: a direct reference to the source icon. -->
+  <g stroke="#56300f" stroke-width="9" stroke-linejoin="round">
+    <rect x="83" y="207" width="76" height="78" rx="9" fill="url(#silver)"/>
+    <rect x="83" y="317" width="76" height="78" rx="9" fill="url(#silver)"/>
+  </g>
+  <g fill="none" stroke="#ffffff" stroke-width="4" opacity=".72">
+    <path d="M96 220 H146"/>
+    <path d="M96 330 H146"/>
+  </g>
+  <g fill="url(#silverSlot)" stroke="#6e777d" stroke-width="3">
+    <rect x="101" y="242" width="40" height="29" rx="3"/>
+    <rect x="101" y="352" width="40" height="29" rx="3"/>
+  </g>
+</svg>
