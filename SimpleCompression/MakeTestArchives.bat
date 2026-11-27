@@ -4,6 +4,7 @@ title FAExtract - SimpleCompression test archives
 
 rem ---------------------------------------------------------------------------
 rem Paths. Put arc.exe and srep64.exe into the Tools folder.
+rem unarc.exe is optional and is used to test/list the created archives.
 rem ---------------------------------------------------------------------------
 set "ROOT=%~dp0"
 set "INPUT=%ROOT%Input"
@@ -11,7 +12,12 @@ set "OUTPUT=%ROOT%Output"
 set "TOOLS=%ROOT%Tools"
 set "ARC=%TOOLS%\arc.exe"
 set "SREP=%TOOLS%\srep64.exe"
+set "UNARC="
 set "ARCINI=%ROOT%arc.ini"
+
+if not exist "%TOOLS%" mkdir "%TOOLS%"
+if not exist "%INPUT%" mkdir "%INPUT%"
+if not exist "%OUTPUT%" mkdir "%OUTPUT%"
 
 if not exist "%ARC%" (
   where arc.exe >nul 2>nul
@@ -25,17 +31,19 @@ if not exist "%ARC%" (
   set "ARC=arc.exe"
 )
 
+if exist "%TOOLS%\unarc.exe" set "UNARC=%TOOLS%\unarc.exe"
+if not defined UNARC (
+  where unarc.exe >nul 2>nul
+  if not errorlevel 1 set "UNARC=unarc.exe"
+)
+
 if not exist "%ARCINI%" (
   echo [ERROR] arc.ini not found:
   echo   "%ARCINI%"
   goto :finish_error
 )
 
-if not exist "%INPUT%" mkdir "%INPUT%"
-if not exist "%OUTPUT%" mkdir "%OUTPUT%"
-if not exist "%TOOLS%" mkdir "%TOOLS%"
-
-rem Make srep64.exe visible to the external compressor command in arc.ini.
+rem Make SREP visible to arc.exe and unarc.exe.
 set "PATH=%TOOLS%;%PATH%"
 
 call :PrepareTestData
@@ -100,6 +108,8 @@ pushd "%INPUT%" || exit /b 1
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" exit /b %RC%
+call :VerifyArchive "%OUTPUT%\data1.arc"
+if errorlevel 1 exit /b 1
 echo Created: "%OUTPUT%\data1.arc"
 exit /b 0
 
@@ -120,6 +130,8 @@ pushd "%INPUT%" || exit /b 1
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" exit /b %RC%
+call :VerifyArchive "%OUTPUT%\data2.arc"
+if errorlevel 1 exit /b 1
 echo Created: "%OUTPUT%\data2.arc"
 exit /b 0
 
@@ -133,13 +145,32 @@ pushd "%INPUT%" || exit /b 1
 set "RC=%ERRORLEVEL%"
 popd
 if not "%RC%"=="0" exit /b %RC%
+call :VerifyArchive "%OUTPUT%\data3.arc"
+if errorlevel 1 exit /b 1
 echo.
-echo Expected archive path for AddArchiveFolder:
+echo Expected archive paths for AddArchiveFolder:
 echo   data\lang\eng\messages.ini
 echo   data\lang\eng\subfolder\help.txt
+echo   data\lang\rus\messages.ini
 echo.
 echo Use:
 echo   Extractor.AddArchiveFolder(ArchiveName, Password, 'data\lang\eng')
+echo Created: "%OUTPUT%\data3.arc"
+exit /b 0
+
+:VerifyArchive
+if not defined UNARC (
+  echo [INFO] unarc.exe was not found. Archive test/list was skipped.
+  exit /b 0
+)
+echo.
+echo Testing archive integrity: "%~1"
+"%UNARC%" t --config "%ARCINI%" "%~1"
+if errorlevel 1 exit /b 1
+echo.
+echo Archive contents:
+"%UNARC%" l --config "%ARCINI%" "%~1"
+if errorlevel 1 exit /b 1
 exit /b 0
 
 :PrepareTestData
@@ -180,8 +211,7 @@ goto :menu
 
 :operation_error
 echo.
-echo [ERROR] FreeArc returned exit code %ERRORLEVEL%.
-echo Check the command output above and verify arc.ini / SREP setup.
+echo [ERROR] Archive creation or verification failed. Check the command output above.
 echo.
 pause
 goto :menu
