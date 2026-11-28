@@ -1,10 +1,10 @@
-﻿
+
 unit FAExtract.Extract;
 
 interface
 
 uses
-  System.Classes, System.SyncObjs;
+  Winapi.Windows;
 
 type
   TFAExtractProgress = packed record
@@ -63,29 +63,31 @@ type
       : WideString): Integer; stdcall;
   end;
 
-  TFAExtract = class;
-
-  TFAExtractWorker = class(TThread)
+  // Replacement for System.SyncObjs.TCriticalSection (plain WinAPI critical
+  // section, recursive for the owning thread just like TCriticalSection).
+  TFALock = record
   private
-    FOwner: TFAExtract;
-  protected
-    procedure Execute; override;
+    FSection: TRTLCriticalSection;
   public
-    constructor Create(AOwner: TFAExtract);
+    procedure Init;
+    procedure Done;
+    procedure Enter;
+    procedure Leave;
   end;
 
   TFAExtract = class(TInterfacedObject, FFAExtract)
   private
-    FLock: TCriticalSection;
-    FArchives: TStringList;
-    FArchivePasswords: TStringList;
-    FArchiveFolders: TStringList;
+    FLock: TFALock;
+    FArchives: array of string;
+    FArchivePasswords: array of string;
+    FArchiveFolders: array of string;
     FArchiveInfo: array of TFAExtractArchiveInfo;
     FArchiveInfoReady: array of Boolean;
     FCurrentFileActive: Boolean;
     FCurrentFileRemaining: Int64;
     FLastUnarcWrite: Int64;
-    FWorker: TFAExtractWorker;
+    FWorkerHandle: THandle;
+    FWorkerId: TThreadID;
     FProgress: TFAExtractProgress;
     FProgressSerial: UInt64;
     FLastCallbackSerial: UInt64;
@@ -135,12 +137,14 @@ type
     procedure SetFailure(AErrorCode: Integer; const AMessage: string);
     procedure SetCancelled;
     procedure FinishFromUnarcCode(AResultCode: Integer);
+    procedure FailFromCallback(const AMessage: string);
     procedure UpdatePercentages_NoLock;
     procedure UpdateSpeed_NoLock(ANow: UInt64; ForceSample: Boolean);
     procedure MarkProgressChanged_NoLock;
     procedure NotifyProgress;
     function IsCancelRequested: Boolean;
     function WaitWhilePaused: Boolean;
+    function WorkerFinished: Boolean;
     function GetUnarcErrorText(AErrorCode: Integer): string;
     function GetResultCode: Integer;
     procedure CancelInternal(AUserRequest: Boolean);
@@ -211,10 +215,6 @@ const
 
 implementation
 
-uses
-  Winapi.Messages, Winapi.Windows,
-  System.SysUtils, System.AnsiStrings;
-
 type
   TUnarcCallback = function(const What: PAnsiChar; Param1, Param2: Int64;
     Str: PAnsiChar; StrCap: NativeUInt; UserData: Pointer): Integer; stdcall;
@@ -226,6 +226,14 @@ type
   TUnarcVersion = function: PAnsiChar; cdecl;
   TUnarcCleanup = procedure; stdcall;
 
+  // Own exception type. raise / try..except work with any TObject descendant,
+  // so Exception from System.SysUtils is not needed.
+  TFAError = class(TObject)
+  public
+    Msg: string;
+    constructor Create(const AMsg: string);
+  end;
+
 const
   UNARC_OK = 0;
   UNARC_ERR_TERMINATED = -10;
@@ -233,20 +241,239 @@ const
   FAEXTRACT_SPEED_UPDATE_INTERVAL = 500;
   FAEXTRACT_SPEED_SMOOTHING_MS = 2000;
 
+  FA_WM_QUIT = $0012;
+  FA_FORMAT_MESSAGE_IGNORE_INSERTS = $00000200;
+  FA_FORMAT_MESSAGE_FROM_SYSTEM = $00001000;
+  FA_FILE_ATTRIBUTE_DIRECTORY = $00000010;
+  FA_INVALID_FILE_ATTRIBUTES = DWORD($FFFFFFFF);
+
 function FAGetEnvironmentVariableW(Name, Buffer: PWideChar; Size: DWORD): DWORD;
   stdcall; external 'kernel32.dll' name 'GetEnvironmentVariableW';
 
 function FASetEnvironmentVariableW(Name, Value: PWideChar): BOOL; stdcall;
   external 'kernel32.dll' name 'SetEnvironmentVariableW';
 
+function FAGetFileAttributesW(lpFileName: PWideChar): DWORD; stdcall;
+  external 'kernel32.dll' name 'GetFileAttributesW';
+
+function FACreateDirectoryW(lpPathName: PWideChar;
+  lpSecurityAttributes: Pointer): BOOL; stdcall;
+  external 'kernel32.dll' name 'CreateDirectoryW';
+
+function FAGetFullPathNameW(lpFileName: PWideChar; nBufferLength: DWORD;
+  lpBuffer: PWideChar; lpFilePart: Pointer): DWORD; stdcall;
+  external 'kernel32.dll' name 'GetFullPathNameW';
+
+function FAFormatMessageW(dwFlags: DWORD; lpSource: Pointer;
+  dwMessageId, dwLanguageId: DWORD; lpBuffer: PWideChar; nSize: DWORD;
+  Arguments: Pointer): DWORD; stdcall;
+  external 'kernel32.dll' name 'FormatMessageW';
+
+{ ---- TFAError / TFALock ---------------------------------------------------- }
+
+constructor TFAError.Create(const AMsg: string);
+begin
+  inherited Create;
+  Msg := AMsg;
+end;
+
+procedure TFALock.Init;
+begin
+  InitializeCriticalSection(FSection);
+end;
+
+procedure TFALock.Done;
+begin
+  DeleteCriticalSection(FSection);
+end;
+
+procedure TFALock.Enter;
+begin
+  EnterCriticalSection(FSection);
+end;
+
+procedure TFALock.Leave;
+begin
+  LeaveCriticalSection(FSection);
+end;
+
+{ ---- Small RTL replacements (SysUtils / AnsiStrings) ----------------------- }
+
+function FAIntToStr(Value: Int64): string;
+var
+  S: ShortString;
+begin
+  Str(Value, S);
+  Result := string(S);
+end;
+
+function FASysErrorMessage(ErrorCode: DWORD): string;
+var
+  Buffer: array [0 .. 511] of WideChar;
+  Len: DWORD;
+begin
+  Len := FAFormatMessageW(FA_FORMAT_MESSAGE_FROM_SYSTEM or
+    FA_FORMAT_MESSAGE_IGNORE_INSERTS, nil, ErrorCode, 0, @Buffer[0],
+    Length(Buffer), nil);
+  while (Len > 0) and ((Buffer[Len - 1] <= ' ') or (Buffer[Len - 1] = '.')) do
+    Dec(Len);
+
+  if Len = 0 then
+    Result := 'System error code ' + FAIntToStr(ErrorCode)
+  else
+    SetString(Result, PWideChar(@Buffer[0]), Len);
+end;
+
+// ASCII-only, case-insensitive comparison. Enough for the unarc event names.
+function FASameText(const A, B: string): Boolean;
+var
+  I: Integer;
+  CA, CB: Char;
+begin
+  if Length(A) <> Length(B) then
+    Exit(False);
+
+  for I := 1 to Length(A) do
+  begin
+    CA := A[I];
+    CB := B[I];
+    if CA <> CB then
+    begin
+      if (CA >= 'A') and (CA <= 'Z') then
+        CA := Char(Ord(CA) + 32);
+      if (CB >= 'A') and (CB <= 'Z') then
+        CB := Char(Ord(CB) + 32);
+      if CA <> CB then
+        Exit(False);
+    end;
+  end;
+
+  Result := True;
+end;
+
+// Same meaning as Trim(S) = '' (characters <= ' ' are blank).
+function FAIsBlank(const S: string): Boolean;
+var
+  I: Integer;
+begin
+  for I := 1 to Length(S) do
+    if S[I] > ' ' then
+      Exit(False);
+  Result := True;
+end;
+
+function FAIncludeBackslash(const S: string): string;
+begin
+  Result := S;
+  if (Result = '') or (Result[Length(Result)] <> '\') then
+    Result := Result + '\';
+end;
+
+function FAExcludeBackslash(const S: string): string;
+begin
+  Result := S;
+  if (Result <> '') and (Result[Length(Result)] = '\') then
+    SetLength(Result, Length(Result) - 1);
+end;
+
+function FAExtractFilePath(const S: string): string;
+var
+  I: Integer;
+begin
+  I := Length(S);
+  while (I > 0) and (S[I] <> '\') and (S[I] <> ':') do
+    Dec(I);
+  Result := Copy(S, 1, I);
+end;
+
+function FAExpandFileName(const FileName: string): string;
+var
+  Size, Len: DWORD;
+begin
+  Size := FAGetFullPathNameW(PWideChar(FileName), 0, nil, nil);
+  if Size = 0 then
+    Exit(FileName);
+
+  SetLength(Result, Size);
+  Len := FAGetFullPathNameW(PWideChar(FileName), Size, PWideChar(Result), nil);
+  if (Len = 0) or (Len >= Size) then
+    Exit(FileName);
+
+  SetLength(Result, Len);
+end;
+
+// True only for an existing regular file (not a directory).
+function FAFileExists(const FileName: string): Boolean;
+var
+  Attr: DWORD;
+begin
+  Attr := FAGetFileAttributesW(PWideChar(FileName));
+  Result := (Attr <> FA_INVALID_FILE_ATTRIBUTES) and
+    ((Attr and FA_FILE_ATTRIBUTE_DIRECTORY) = 0);
+end;
+
+function FADirectoryExists(const Dir: string): Boolean;
+var
+  Attr: DWORD;
+begin
+  Attr := FAGetFileAttributesW(PWideChar(Dir));
+  Result := (Attr <> FA_INVALID_FILE_ATTRIBUTES) and
+    ((Attr and FA_FILE_ATTRIBUTE_DIRECTORY) <> 0);
+end;
+
+function FAForceDirectories(const Dir: string): Boolean;
+var
+  Path: string;
+  I: Integer;
+  Err: DWORD;
+begin
+  Path := Dir;
+  while (Length(Path) > 0) and (Path[Length(Path)] = '\') do
+    SetLength(Path, Length(Path) - 1);
+  if Path = '' then
+    Exit(False);
+
+  if FADirectoryExists(Path) then
+    Exit(True);
+
+  if FACreateDirectoryW(PWideChar(Path), nil) then
+    Exit(True);
+
+  Err := GetLastError;
+  if Err = ERROR_ALREADY_EXISTS then
+    Exit(FADirectoryExists(Path));
+  if Err <> ERROR_PATH_NOT_FOUND then
+    Exit(False);
+
+  // Parent is missing: create it first, then retry.
+  I := Length(Path);
+  while (I > 0) and (Path[I] <> '\') do
+    Dec(I);
+  if I <= 1 then
+    Exit(False);
+
+  if not FAForceDirectories(Copy(Path, 1, I - 1)) then
+    Exit(False);
+
+  if FACreateDirectoryW(PWideChar(Path), nil) then
+    Exit(True);
+
+  Result := FADirectoryExists(Path);
+end;
+
 function Utf8PointerToString(Value: PAnsiChar): string;
 var
   S: UTF8String;
+  Len: Integer;
 begin
   if Value = nil then
     Exit('');
 
-  SetString(S, Value, System.AnsiStrings.StrLen(Value));
+  Len := 0;
+  while Value[Len] <> #0 do
+    Inc(Len);
+
+  SetString(S, Value, Len);
   Result := string(S);
 end;
 
@@ -267,21 +494,32 @@ end;
 function NormalizeArchiveFolder(const Value: string;
   out Normalized: string): Boolean;
 var
-  I: Integer;
+  I, J: Integer;
   SegmentStart: Integer;
   Segment: string;
   IsSeparator: Boolean;
 begin
   Result := False;
-  Normalized := StringReplace(Value, '/', '\', [rfReplaceAll]);
+  Normalized := Value;
+
+  for I := 1 to Length(Normalized) do
+    if Normalized[I] = '/' then
+      Normalized[I] := '\';
 
   if (Normalized = '') or (Pos(#0, Normalized) > 0) or
     (Pos(':', Normalized) > 0) or (Pos('*', Normalized) > 0) or
     (Pos('?', Normalized) > 0) then
     Exit;
 
-  while Pos('\\', Normalized) > 0 do
-    Normalized := StringReplace(Normalized, '\\', '\', [rfReplaceAll]);
+  // Collapse runs of backslashes into one (in place).
+  J := 0;
+  for I := 1 to Length(Normalized) do
+    if (Normalized[I] <> '\') or (J = 0) or (Normalized[J] <> '\') then
+    begin
+      Inc(J);
+      Normalized[J] := Normalized[I];
+    end;
+  SetLength(Normalized, J);
 
   if Normalized[1] = '\' then
     Exit;
@@ -311,61 +549,68 @@ begin
   Result := True;
 end;
 
+{ ---- unarc callback and worker thread -------------------------------------- }
+
 function UnarcProgressCallback(const What: PAnsiChar; Param1, Param2: Int64;
   Str: PAnsiChar; StrCap: NativeUInt; UserData: Pointer): Integer; stdcall;
+var
+  Owner: TFAExtract;
 begin
   Result := 0;
 
   if UserData = nil then
     Exit;
 
+  Owner := TFAExtract(UserData);
   try
-    Result := TFAExtract(UserData).HandleUnarcEvent(What, Param1, Param2,
-      Str, StrCap);
+    Result := Owner.HandleUnarcEvent(What, Param1, Param2, Str, StrCap);
   except
-    on E: Exception do
+    on E: TFAError do
     begin
-      InterlockedExchange(TFAExtract(UserData).FCallbackFailed, 1);
-      TFAExtract(UserData).CancelInternal(False);
-      TFAExtract(UserData).SetFailure(FAEXTRACT_ERR_PROGRESS_CALLBACK,
-        E.ClassName + ': ' + E.Message);
+      Owner.FailFromCallback(E.Msg);
+      Result := FAEXTRACT_ERR_PROGRESS_CALLBACK;
+    end
+    else
+    begin
+      Owner.FailFromCallback('Unhandled exception in unarc progress callback');
       Result := FAEXTRACT_ERR_PROGRESS_CALLBACK;
     end;
   end;
 end;
 
-constructor TFAExtractWorker.Create(AOwner: TFAExtract);
+// Thread function for System.BeginThread (BeginThread also sets
+// IsMultiThread, which keeps the Delphi memory manager thread-safe).
+function FAExtractWorkerProc(Parameter: Pointer): Integer;
+var
+  Owner: TFAExtract;
 begin
-  inherited Create(True);
-  FreeOnTerminate := False;
-  FOwner := AOwner;
-end;
-
-procedure TFAExtractWorker.Execute;
-begin
+  Result := 0;
+  Owner := TFAExtract(Parameter);
   try
-    FOwner.RunQueue;
+    Owner.RunQueue;
   except
-    on E: Exception do
-      FOwner.SetFailure(FAEXTRACT_ERR_THREAD, E.ClassName + ': ' + E.Message);
+    on E: TFAError do
+      Owner.SetFailure(FAEXTRACT_ERR_THREAD, E.Msg);
+    else
+      Owner.SetFailure(FAEXTRACT_ERR_THREAD,
+        'Unhandled exception in extraction worker');
   end;
 end;
+
+{ ---- TFAExtract ------------------------------------------------------------ }
 
 constructor TFAExtract.Create;
 begin
   inherited Create;
 
-  FLock := TCriticalSection.Create;
-  FArchives := TStringList.Create;
-  FArchivePasswords := TStringList.Create;
-  FArchiveFolders := TStringList.Create;
+  FLock.Init;
   FModule := 0;
   FModuleDirectory := '';
   FUnarcRun := nil;
   FUnarcErrorString := nil;
   FUnarcVersion := nil;
   FUnarcCleanup := nil;
-  FWorker := nil;
+  FWorkerHandle := 0;
   FCurrentFileActive := False;
   FCurrentFileRemaining := 0;
   FLastUnarcWrite := 0;
@@ -380,7 +625,7 @@ begin
   if FPauseEvent = 0 then
     SetFailure(FAEXTRACT_ERR_PAUSE_EVENT,
       'Unable to create the extraction pause event. ' +
-      SysErrorMessage(GetLastError))
+      FASysErrorMessage(GetLastError))
   else
     LoadUnarc;
 end;
@@ -407,11 +652,11 @@ begin
   begin
     SetFailure(FAEXTRACT_ERR_DLL_LOAD,
       'Unable to determine the FMXBridge module path. ' +
-      SysErrorMessage(GetLastError));
+      FASysErrorMessage(GetLastError));
     Exit;
   end;
 
-  ModulePath := ExtractFilePath(string(PWideChar(@ModuleName[0])));
+  ModulePath := FAExtractFilePath(string(PWideChar(@ModuleName[0])));
   if ModulePath = '' then
   begin
     SetFailure(FAEXTRACT_ERR_DLL_LOAD,
@@ -419,11 +664,11 @@ begin
     Exit;
   end;
 
-  // With Inno Setup's @files: import, FMXBridge.dll is extracted into {tmp}.
+  // With Inno Setup's @files: import, .dll is extracted into {tmp}.
   // Use that exact directory as FreeArc-C's temporary root so its own
   // freearcXXXX work directory is created below the directory containing
   // arc.ini and the external codec executables.
-  FModuleDirectory := IncludeTrailingPathDelimiter(ModulePath);
+  FModuleDirectory := FAIncludeBackslash(ModulePath);
   UnarcPath := FModuleDirectory + 'unarc.dll';
 
   FModule := LoadLibraryEx(PWideChar(UnarcPath), 0,
@@ -431,7 +676,7 @@ begin
   if FModule = 0 then
   begin
     SetFailure(FAEXTRACT_ERR_DLL_LOAD, 'Unable to load unarc.dll from: ' +
-      UnarcPath + '. ' + SysErrorMessage(GetLastError));
+      UnarcPath + '. ' + FASysErrorMessage(GetLastError));
     Exit;
   end;
 
@@ -493,6 +738,7 @@ function TFAExtract.AddArchiveInternal(const ArchiveName, Password,
   FolderInArchive: WideString): Integer;
 var
   FileName: string;
+  N: Integer;
 begin
   Result := FAEXTRACT_OK;
 
@@ -507,8 +753,8 @@ begin
     Exit(FAEXTRACT_ERR_PASSWORD_TOO_LONG);
   end;
 
-  FileName := ExpandFileName(string(ArchiveName));
-  if not FileExists(FileName) then
+  FileName := FAExpandFileName(string(ArchiveName));
+  if not FAFileExists(FileName) then
   begin
     SetFailure(FAEXTRACT_ERR_ARCHIVE_NOT_FOUND, 'Archive file not found: ' +
       FileName);
@@ -521,16 +767,20 @@ begin
       FAEXTRACT_STATE_EXTRACTING, FAEXTRACT_STATE_PAUSED] then
       Exit(FAEXTRACT_ERR_INVALID_STATE);
 
-    FArchives.Add(FileName);
-    FArchivePasswords.Add(string(Password));
-    FArchiveFolders.Add(string(FolderInArchive));
+    N := Length(FArchives);
+    SetLength(FArchives, N + 1);
+    SetLength(FArchivePasswords, N + 1);
+    SetLength(FArchiveFolders, N + 1);
+    FArchives[N] := FileName;
+    FArchivePasswords[N] := string(Password);
+    FArchiveFolders[N] := string(FolderInArchive);
     SetLength(FArchiveInfo, 0);
     SetLength(FArchiveInfoReady, 0);
     FErrorCode := 0;
     FErrorMessage := '';
     FProgress.State := FAEXTRACT_STATE_IDLE;
     FProgress.Stage := FAEXTRACT_STAGE_NONE;
-    FProgress.ArchiveCount := FArchives.Count;
+    FProgress.ArchiveCount := Length(FArchives);
     FProgress.CurrentSpeedBytesPerSec := 0;
     FProgress.AverageSpeedBytesPerSec := 0;
     FProgress.RemainingSeconds := FAEXTRACT_TIME_UNKNOWN;
@@ -550,9 +800,9 @@ begin
       FAEXTRACT_STATE_EXTRACTING, FAEXTRACT_STATE_PAUSED] then
       Exit(FAEXTRACT_ERR_INVALID_STATE);
 
-    FArchives.Clear;
-    FArchivePasswords.Clear;
-    FArchiveFolders.Clear;
+    SetLength(FArchives, 0);
+    SetLength(FArchivePasswords, 0);
+    SetLength(FArchiveFolders, 0);
     SetLength(FArchiveInfo, 0);
     SetLength(FArchiveInfoReady, 0);
     FCurrentFileActive := False;
@@ -577,7 +827,7 @@ function TFAExtract.GetArchiveCount: Integer;
 begin
   FLock.Enter;
   try
-    Result := FArchives.Count;
+    Result := Length(FArchives);
   finally
     FLock.Leave;
   end;
@@ -671,7 +921,7 @@ begin
   // Its lpCurrentDirectory controls the codec's working directory, but it does
   // not make a relative executable path resolve from that directory. Windows
   // searches PATH for a bare executable name, so temporarily add the directory
-  // containing FMXBridge.dll (Inno {tmp}) while unarc_run is executing.
+  // containing .dll (Inno {tmp}) while unarc_run is executing.
   SetLastError(ERROR_SUCCESS);
   PathSize := FAGetEnvironmentVariableW('PATH', nil, 0);
   HadPath := (PathSize <> 0) or (GetLastError <> ERROR_ENVVAR_NOT_FOUND);
@@ -691,7 +941,7 @@ begin
     SetLength(OldPath, PathLength);
   end;
 
-  ToolDirectory := ExcludeTrailingPathDelimiter(FModuleDirectory);
+  ToolDirectory := FAExcludeBackslash(FModuleDirectory);
   if OldPath <> '' then
     NewPath := OldPath + ';' + ToolDirectory
   else
@@ -701,7 +951,7 @@ begin
   begin
     SetFailure(FAEXTRACT_ERR_DLL_EXPORT,
       'Unable to add the FMXBridge temporary directory to PATH. ' +
-      SysErrorMessage(GetLastError));
+      FASysErrorMessage(GetLastError));
     Exit(FAEXTRACT_ERR_DLL_EXPORT);
   end;
 
@@ -717,7 +967,7 @@ begin
     begin
       SetFailure(FAEXTRACT_ERR_DLL_EXPORT,
         'Unable to restore the process PATH environment variable. ' +
-        SysErrorMessage(GetLastError));
+        FASysErrorMessage(GetLastError));
       Result := FAEXTRACT_ERR_DLL_EXPORT;
     end;
   end;
@@ -741,7 +991,7 @@ begin
 
   EventName := Utf8PointerToString(What);
 
-  if SameText(EventName, 'password?') then
+  if FASameText(EventName, 'password?') then
   begin
     // A supplied password is passed to unarc_run via the native -pPASSWORD
     // option. This callback stays non-interactive and does not retry a bad
@@ -750,7 +1000,7 @@ begin
     Exit;
   end;
 
-  if SameText(EventName, 'overwrite?') then
+  if FASameText(EventName, 'overwrite?') then
   begin
     // The first version deliberately uses overwrite-all semantics.
     Result := Ord('y');
@@ -762,25 +1012,25 @@ begin
     if IsCancelRequested then
       Exit(UNARC_ERR_TERMINATED);
 
-    if SameText(EventName, 'origsize') then
+    if FASameText(EventName, 'origsize') then
     begin
       FScanOriginalSize := Param1;
       if FProgress.Stage = FAEXTRACT_STAGE_PREPARING then
         FProgress.ArchiveBytes := Param1;
       MarkProgressChanged_NoLock;
     end
-    else if SameText(EventName, 'compsize') then
+    else if FASameText(EventName, 'compsize') then
     begin
       FScanCompressedSize := Param1;
     end
-    else if SameText(EventName, 'list_item') then
+    else if FASameText(EventName, 'list_item') then
     begin
       // Modern unarc_run packs isdir into bit 32 of Param2. Count only
       // non-directory entries so the denominator matches filename callbacks.
       if (Param2 and Int64($100000000)) = 0 then
         Inc(FScanFileCount);
     end
-    else if SameText(EventName, 'filename') then
+    else if FASameText(EventName, 'filename') then
     begin
       // FreeArc reports only accepted files here; skipped files in the same
       // solid block still contribute to its raw write counter.
@@ -798,7 +1048,7 @@ begin
         FCurrentFileRemaining := 0;
       MarkProgressChanged_NoLock;
     end
-    else if SameText(EventName, 'write') then
+    else if FASameText(EventName, 'write') then
     begin
       // FreeArc-C's write value is cumulative for the whole archive. In a
       // solid block it also advances while decoding files rejected by -i.
@@ -823,7 +1073,7 @@ begin
       UpdatePercentages_NoLock;
       MarkProgressChanged_NoLock;
     end
-    else if SameText(EventName, 'error') then
+    else if FASameText(EventName, 'error') then
     begin
       // Preserve an earlier wrapper-side error (for example, a password that
       // does not fit the DLL buffer) instead of replacing it with the generic
@@ -852,7 +1102,7 @@ begin
       FProgress.State := AState;
     FProgress.Stage := AStage;
     FProgress.ArchiveIndex := AArchiveIndex;
-    FProgress.ArchiveCount := FArchives.Count;
+    FProgress.ArchiveCount := Length(FArchives);
     FProgress.ArchiveBytes := AArchiveSize;
     FProgress.ArchiveWritten := 0;
     FProgress.ArchivePercent := 0;
@@ -1019,6 +1269,13 @@ begin
   end;
 end;
 
+procedure TFAExtract.FailFromCallback(const AMessage: string);
+begin
+  InterlockedExchange(FCallbackFailed, 1);
+  CancelInternal(False);
+  SetFailure(FAEXTRACT_ERR_PROGRESS_CALLBACK, AMessage);
+end;
+
 function TFAExtract.GetUnarcErrorText(AErrorCode: Integer): string;
 var
   P: PAnsiChar;
@@ -1034,7 +1291,7 @@ begin
   end;
 
   if Result = '' then
-    Result := Format('unarc.dll error %d', [AErrorCode]);
+    Result := 'unarc.dll error ' + FAIntToStr(AErrorCode);
 end;
 
 procedure TFAExtract.FinishFromUnarcCode(AResultCode: Integer);
@@ -1093,8 +1350,8 @@ begin
 
   FLock.Enter;
   try
-    SetLength(FArchiveInfo, FArchives.Count);
-    SetLength(FArchiveInfoReady, FArchives.Count);
+    SetLength(FArchiveInfo, Length(FArchives));
+    SetLength(FArchiveInfoReady, Length(FArchives));
     if Length(FArchiveInfoReady) > 0 then
       FillChar(FArchiveInfoReady[0], Length(FArchiveInfoReady) *
         SizeOf(Boolean), 0);
@@ -1105,7 +1362,7 @@ begin
     0, '', 0);
 
   // Pass 1: list every archive and calculate the common denominator.
-  for I := 0 to FArchives.Count - 1 do
+  for I := 0 to Length(FArchives) - 1 do
   begin
     if IsCancelRequested then
     begin
@@ -1208,7 +1465,7 @@ begin
   end;
 
   // Pass 2: extract archives one by one.
-  for I := 0 to FArchives.Count - 1 do
+  for I := 0 to Length(FArchives) - 1 do
   begin
     if not WaitWhilePaused then
     begin
@@ -1328,19 +1585,27 @@ begin
     end;
 
     if FPauseEvent = 0 then
-      raise Exception.Create('The extraction pause event is unavailable.');
+      raise TFAError.Create('The extraction pause event is unavailable.');
 
     WaitResult := WaitForSingleObject(FPauseEvent, 100);
     case WaitResult of
       WAIT_OBJECT_0, WAIT_TIMEOUT:
         ;
       WAIT_FAILED:
-        RaiseLastOSError;
+        raise TFAError.Create(FASysErrorMessage(GetLastError));
     else
-      raise Exception.CreateFmt('Unexpected pause wait result: %d',
-        [WaitResult]);
+      raise TFAError.Create('Unexpected pause wait result: ' +
+        FAIntToStr(WaitResult));
     end;
   end;
+end;
+
+// Replacement for TThread.Finished: true once the worker thread has really
+// terminated (thread handle signaled) or was never started.
+function TFAExtract.WorkerFinished: Boolean;
+begin
+  Result := (FWorkerHandle = 0) or
+    (WaitForSingleObject(FWorkerHandle, 0) <> WAIT_TIMEOUT);
 end;
 
 procedure TFAExtract.NotifyProgress;
@@ -1369,12 +1634,14 @@ begin
   try
     Callback;
   except
-    on E: Exception do
+    on E: TFAError do
     begin
-      InterlockedExchange(FCallbackFailed, 1);
-      CancelInternal(False);
-      SetFailure(FAEXTRACT_ERR_PROGRESS_CALLBACK, E.ClassName + ': ' +
-        E.Message);
+      FailFromCallback(E.Msg);
+      FCallback := nil;
+    end
+    else
+    begin
+      FailFromCallback('Unhandled exception in progress callback');
       FCallback := nil;
     end;
   end;
@@ -1393,11 +1660,11 @@ begin
   WaitResult := MsgWaitForMultipleObjects(0, WaitHandles, False, ATimeout,
     QS_ALLINPUT);
   if WaitResult = WAIT_FAILED then
-    RaiseLastOSError;
+    raise TFAError.Create(FASysErrorMessage(GetLastError));
 
   while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) do
   begin
-    if Msg.Message = WM_QUIT then
+    if Msg.Message = FA_WM_QUIT then
     begin
       Result := True;
       AQuitCode := Integer(Msg.WParam);
@@ -1416,6 +1683,7 @@ var
   QuitCode: Integer;
   NewQuitCode: Integer;
   OutDir: string;
+  StartError: DWORD;
 begin
   Result := FAEXTRACT_RESULT_FAILED;
 
@@ -1442,22 +1710,22 @@ begin
     FAEXTRACT_STATE_PAUSED] then
     Exit;
 
-  if Trim(string(OutputDirectory)) = '' then
+  if FAIsBlank(string(OutputDirectory)) then
   begin
     SetFailure(FAEXTRACT_ERR_OUTPUT_DIRECTORY,
       'Output directory cannot be empty.');
     Exit;
   end;
 
-  OutDir := ExpandFileName(string(OutputDirectory));
-  if not ForceDirectories(OutDir) then
+  OutDir := FAExpandFileName(string(OutputDirectory));
+  if not FAForceDirectories(OutDir) then
   begin
     SetFailure(FAEXTRACT_ERR_OUTPUT_DIRECTORY,
       'Unable to create output directory: ' + OutDir);
     Exit;
   end;
 
-  FOutputDirectory := IncludeTrailingPathDelimiter(OutDir);
+  FOutputDirectory := FAIncludeBackslash(OutDir);
   FCallback := Callback;
   InterlockedExchange(FPauseRequested, 0);
   SetEvent(FPauseEvent);
@@ -1472,7 +1740,7 @@ begin
     FProgress := Default (TFAExtractProgress);
     FProgress.State := FAEXTRACT_STATE_PREPARING;
     FProgress.Stage := FAEXTRACT_STAGE_PREPARING;
-    FProgress.ArchiveCount := FArchives.Count;
+    FProgress.ArchiveCount := Length(FArchives);
     FProgress.RemainingSeconds := FAEXTRACT_TIME_UNKNOWN;
     FCurrentArchive := '';
     FCurrentFile := '';
@@ -1491,23 +1759,19 @@ begin
   QuitSeen := False;
   QuitCode := 0;
 
-  try
-    FWorker := TFAExtractWorker.Create(Self);
-    FWorker.Start;
-  except
-    on E: Exception do
-    begin
-      FreeAndNil(FWorker);
-      SetFailure(FAEXTRACT_ERR_THREAD, 'Unable to start extraction worker: ' +
-        E.ClassName + ': ' + E.Message);
-      FCallback := nil;
-      Exit;
-    end;
+  FWorkerHandle := BeginThread(nil, 0, FAExtractWorkerProc, Self, 0, FWorkerId);
+  if FWorkerHandle = 0 then
+  begin
+    StartError := GetLastError;
+    SetFailure(FAEXTRACT_ERR_THREAD, 'Unable to start extraction worker: ' +
+      FASysErrorMessage(StartError));
+    FCallback := nil;
+    Exit;
   end;
 
   try
     try
-      while not FWorker.Finished do
+      while not WorkerFinished do
       begin
         if PumpHostMessages(FAEXTRACT_POLL_INTERVAL, NewQuitCode) then
         begin
@@ -1520,25 +1784,31 @@ begin
         NotifyProgress;
       end;
 
-      FWorker.WaitFor;
+      WaitForSingleObject(FWorkerHandle, INFINITE);
       NotifyProgress;
     except
-      on E: Exception do
+      on E: TFAError do
       begin
         CancelInternal(False);
-        SetFailure(FAEXTRACT_ERR_THREAD, 'Host message pump failed: ' +
-          E.ClassName + ': ' + E.Message);
+        SetFailure(FAEXTRACT_ERR_THREAD, 'Host message pump failed: ' + E.Msg);
+      end
+      else
+      begin
+        CancelInternal(False);
+        SetFailure(FAEXTRACT_ERR_THREAD,
+          'Host message pump failed: unhandled exception');
       end;
     end;
   finally
-    if Assigned(FWorker) then
+    if FWorkerHandle <> 0 then
     begin
-      if not FWorker.Finished then
+      if not WorkerFinished then
       begin
         CancelInternal(False);
-        FWorker.WaitFor;
+        WaitForSingleObject(FWorkerHandle, INFINITE);
       end;
-      FreeAndNil(FWorker);
+      CloseHandle(FWorkerHandle);
+      FWorkerHandle := 0;
     end;
     FCallback := nil;
   end;
@@ -1670,7 +1940,7 @@ begin
       SetEvent(FPauseEvent);
     SetFailure(FAEXTRACT_ERR_PAUSE_EVENT,
       'Unable to reset the extraction pause event. ' +
-      SysErrorMessage(PauseError));
+      FASysErrorMessage(PauseError));
   end;
 end;
 
@@ -1717,7 +1987,7 @@ begin
     InterlockedExchange(FCancelRequested, 1);
     SetFailure(FAEXTRACT_ERR_PAUSE_EVENT,
       'Unable to signal the extraction pause event. ' +
-      SysErrorMessage(ResumeError));
+      FASysErrorMessage(ResumeError));
   end;
 end;
 
@@ -1735,7 +2005,7 @@ begin
 
   FLock.Enter;
   try
-    if (Index < 0) or (Index >= FArchives.Count) then
+    if (Index < 0) or (Index >= Length(FArchives)) then
       Exit(FAEXTRACT_ERR_INVALID_ARCHIVE_INDEX);
 
     if (Index >= Length(FArchiveInfo)) or (Index >= Length(FArchiveInfoReady))
@@ -1776,8 +2046,8 @@ begin
   FShuttingDown := True;
   CancelInternal(False);
 
-  if Assigned(FWorker) then
-    FWorker.WaitFor;
+  if FWorkerHandle <> 0 then
+    WaitForSingleObject(FWorkerHandle, INFINITE);
 end;
 
 destructor TFAExtract.Destroy;
@@ -1792,16 +2062,19 @@ begin
     FModule := 0;
   end;
 
+  if FWorkerHandle <> 0 then
+  begin
+    CloseHandle(FWorkerHandle);
+    FWorkerHandle := 0;
+  end;
+
   if FPauseEvent <> 0 then
   begin
     CloseHandle(FPauseEvent);
     FPauseEvent := 0;
   end;
 
-  FreeAndNil(FArchiveFolders);
-  FreeAndNil(FArchivePasswords);
-  FreeAndNil(FArchives);
-  FreeAndNil(FLock);
+  FLock.Done;
 
   inherited;
 end;
