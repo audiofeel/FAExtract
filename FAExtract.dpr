@@ -7,6 +7,8 @@ library FAExtract;
 uses
   FAExtract.Extract in 'FAExtract.Extract.pas';
 
+{$R FAExtract.res}
+
 begin
 //
 end.
