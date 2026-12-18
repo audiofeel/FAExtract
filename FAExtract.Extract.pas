@@ -19,20 +19,20 @@ type
     ArchiveWritten: Int64;
     OverallPercent: Extended;
     ArchivePercent: Extended;
-    CurrentSpeedBytesPerSec: Extended; // Smoothed write throughput, bytes/sec
+    CurrentSpeedBytesPerSec: Extended; // Скорость записи сглажена, чтобы значение не дёргалось от каждого замера.
     AverageSpeedBytesPerSec: Extended;
-    // Average over active extraction time, bytes/sec
-    RemainingSeconds: Int64; // -1 when ETA cannot yet be estimated
-    ProcessedFiles: Int64; // Successfully completed files in the whole queue
-    ArchiveFileCount: Int64; // Regular file entries in the current archive
+    // Средняя скорость за время распаковки, без учёта пауз.
+    RemainingSeconds: Int64; // -1, пока оставшегося времени недостаточно для оценки.
+    ProcessedFiles: Int64; // Полностью распакованные файлы во всей очереди.
+    ArchiveFileCount: Int64; // Обычные файлы в текущем архиве; папки не считаются.
     ArchiveProcessedFiles: Int64;
-    // Successfully completed files in the current archive
+    // Полностью распакованные файлы в текущем архиве.
   end;
 
   TFAExtractArchiveInfo = packed record
     OriginalSize: Int64;
     CompressedSize: Int64;
-    FileCount: Int64; // Regular files; directory entries are excluded
+    FileCount: Int64; // В счёт входят только файлы, без записей каталогов.
   end;
 
   TFAExtractProgressEvent = procedure of object;
@@ -63,8 +63,8 @@ type
       : WideString): Integer; stdcall;
   end;
 
-  // Replacement for System.SyncObjs.TCriticalSection (plain WinAPI critical
-  // section, recursive for the owning thread just like TCriticalSection).
+  // Блокировка на WinAPI, чтобы не тянуть System.SyncObjs. Как и TCriticalSection,
+  // она рекурсивная: поток-владелец может захватить её повторно.
   TFALock = record
   private
     FSection: TRTLCriticalSection;
@@ -100,7 +100,7 @@ type
     FVersion: string;
     FModule: HMODULE;
     FModuleDirectory: string;
-    // Directory containing .dll (Inno {tmp} when loaded via @files:)
+    // Папка, куда Inno Setup распаковал DLL при импорте через @files:.
     FUnarcRun: Pointer;
     FUnarcErrorString: Pointer;
     FUnarcVersion: Pointer;
@@ -226,8 +226,8 @@ type
   TUnarcVersion = function: PAnsiChar; cdecl;
   TUnarcCleanup = procedure; stdcall;
 
-  // Own exception type. raise / try..except work with any TObject descendant,
-  // so Exception from System.SysUtils is not needed.
+  // Свой тип исключения позволяет не подключать System.SysUtils:
+  // Delphi обрабатывает через raise/try..except любой потомок TObject.
   TFAError = class(TObject)
   public
     Msg: string;
@@ -269,7 +269,7 @@ function FAFormatMessageW(dwFlags: DWORD; lpSource: Pointer;
   Arguments: Pointer): DWORD; stdcall;
   external 'kernel32.dll' name 'FormatMessageW';
 
-{ ---- TFAError / TFALock ---------------------------------------------------- }
+{ ---- Ошибки и блокировка ----------------------------------------------- }
 
 constructor TFAError.Create(const AMsg: string);
 begin
@@ -297,7 +297,7 @@ begin
   LeaveCriticalSection(FSection);
 end;
 
-{ ---- Small RTL replacements (SysUtils / AnsiStrings) ----------------------- }
+{ ---- Небольшие замены функций RTL --------------------------------------- }
 
 function FAIntToStr(Value: Int64): string;
 var
@@ -324,7 +324,7 @@ begin
     SetString(Result, PWideChar(@Buffer[0]), Len);
 end;
 
-// ASCII-only, case-insensitive comparison. Enough for the unarc event names.
+// События unarc имеют ASCII-имена, поэтому полноценное Unicode-сравнение не нужно.
 function FASameText(const A, B: string): Boolean;
 var
   I: Integer;
@@ -351,7 +351,7 @@ begin
   Result := True;
 end;
 
-// Same meaning as Trim(S) = '' (characters <= ' ' are blank).
+// Проверяем пробелы напрямую, не создавая временную строку, как при Trim.
 function FAIsBlank(const S: string): Boolean;
 var
   I: Integer;
@@ -402,7 +402,7 @@ begin
   SetLength(Result, Len);
 end;
 
-// True only for an existing regular file (not a directory).
+// Папка не считается файлом: GetFileAttributesW успешно работает и с теми, и с другими.
 function FAFileExists(const FileName: string): Boolean;
 var
   Attr: DWORD;
@@ -445,7 +445,7 @@ begin
   if Err <> ERROR_PATH_NOT_FOUND then
     Exit(False);
 
-  // Parent is missing: create it first, then retry.
+  // CreateDirectoryW не создаёт промежуточные папки, поэтому сначала создаём родительскую.
   I := Length(Path);
   while (I > 0) and (Path[I] <> '\') do
     Dec(I);
@@ -511,7 +511,7 @@ begin
     (Pos('?', Normalized) > 0) then
     Exit;
 
-  // Collapse runs of backslashes into one (in place).
+  // Убираем повторные обратные слеши, чтобы пустые сегменты не портили путь.
   J := 0;
   for I := 1 to Length(Normalized) do
     if (Normalized[I] <> '\') or (J = 0) or (Normalized[J] <> '\') then
@@ -549,7 +549,7 @@ begin
   Result := True;
 end;
 
-{ ---- unarc callback and worker thread -------------------------------------- }
+{ ---- Обратный вызов unarc и рабочий поток ------------------------------- }
 
 function UnarcProgressCallback(const What: PAnsiChar; Param1, Param2: Int64;
   Str: PAnsiChar; StrCap: NativeUInt; UserData: Pointer): Integer; stdcall;
@@ -578,8 +578,8 @@ begin
   end;
 end;
 
-// Thread function for System.BeginThread (BeginThread also sets
-// IsMultiThread, which keeps the Delphi memory manager thread-safe).
+// Поток запускаем через BeginThread: он выставляет IsMultiThread,
+// чтобы менеджер памяти Delphi корректно работал при обращении из нескольких потоков.
 function FAExtractWorkerProc(Parameter: Pointer): Integer;
 var
   Owner: TFAExtract;
@@ -597,7 +597,7 @@ begin
   end;
 end;
 
-{ ---- TFAExtract ------------------------------------------------------------ }
+{ ---- Основной класс распаковщика --------------------------------------- }
 
 constructor TFAExtract.Create;
 begin
@@ -664,10 +664,9 @@ begin
     Exit;
   end;
 
-  // With Inno Setup's @files: import, .dll is extracted into {tmp}.
-  // Use that exact directory as FreeArc-C's temporary root so its own
-  // freearcXXXX work directory is created below the directory containing
-  // arc.ini and the external codec executables.
+  // При импорте DLL через @files: Inno Setup распаковывает её в {tmp}.
+  // Эту же папку задаём FreeArc-C как временную, чтобы его рабочая папка
+  // freearcXXXX создавалась рядом с arc.ini и внешними кодеками.
   FModuleDirectory := FAIncludeBackslash(ModulePath);
   UnarcPath := FModuleDirectory + 'unarc.dll';
 
@@ -859,10 +858,10 @@ begin
 
   RunProc := TUnarcRun(FUnarcRun);
 
-  // FreeArc-C's -w option sets the base directory used by GetTempDir.
-  // Insert options before "--" so the archive filename is never treated as
-  // an option. For a selected folder, -iFolder includes the directory entry,
-  // while -iFolder\* includes its contents (including nested subfolders).
+  // Ключ -w задаёт базовую папку, которую FreeArc-C использует для GetTempDir.
+  // Дополнительные параметры вставляем до "--", чтобы имя архива не приняли
+  // за параметр. Для выборочной распаковки нужны оба фильтра: -iFolder включает
+  // саму папку, а -iFolder\* — её содержимое, в том числе вложенные каталоги.
   InsertIndex := Length(Args);
   for I := 0 to High(Args) do
     if Args[I] = '--' then
@@ -871,9 +870,9 @@ begin
       Break;
     end;
 
-  ExtraArgs := 1; // -w
+  ExtraArgs := 1;
   if FolderInArchive <> '' then
-    Inc(ExtraArgs, 2); // exact directory + all descendants
+    Inc(ExtraArgs, 2);
 
   SetLength(EffectiveArgs, Length(Args) + ExtraArgs);
   for I := 0 to InsertIndex - 1 do
@@ -917,11 +916,10 @@ begin
   if Length(ArgV) = 0 then
     Exit;
 
-  // FreeArc-C starts external codecs with CreateProcessA(NULL, CommandLine, ...).
-  // Its lpCurrentDirectory controls the codec's working directory, but it does
-  // not make a relative executable path resolve from that directory. Windows
-  // searches PATH for a bare executable name, so temporarily add the directory
-  // containing .dll (Inno {tmp}) while unarc_run is executing.
+  // FreeArc-C запускает внешние кодеки через CreateProcessA.
+  // lpCurrentDirectory задаёт рабочую папку кодека, но не влияет на поиск EXE.
+  // Если в arc.ini указано просто имя программы, Windows ищет её через PATH.
+  // Поэтому на время unarc_run добавляем в PATH папку с DLL (в Inno это {tmp}).
   SetLastError(ERROR_SUCCESS);
   PathSize := FAGetEnvironmentVariableW('PATH', nil, 0);
   HadPath := (PathSize <> 0) or (GetLastError <> ERROR_ENVVAR_NOT_FOUND);
@@ -993,16 +991,15 @@ begin
 
   if FASameText(EventName, 'password?') then
   begin
-    // A supplied password is passed to unarc_run via the native -pPASSWORD
-    // option. This callback stays non-interactive and does not retry a bad
-    // password indefinitely.
+    // Пароль уже передан через штатный параметр -pPASSWORD. Callback не
+    // запрашивает его повторно, чтобы при неверном пароле не зациклить распаковку.
     Result := Ord('n');
     Exit;
   end;
 
   if FASameText(EventName, 'overwrite?') then
   begin
-    // The first version deliberately uses overwrite-all semantics.
+    // Существующие файлы перезаписываются автоматически, без отдельных вопросов.
     Result := Ord('y');
     Exit;
   end;
@@ -1025,15 +1022,15 @@ begin
     end
     else if FASameText(EventName, 'list_item') then
     begin
-      // Modern unarc_run packs isdir into bit 32 of Param2. Count only
-      // non-directory entries so the denominator matches filename callbacks.
+      // В новых версиях unarc_run признак каталога хранится в 32-м бите Param2.
+      // Считаем только файлы, чтобы их общее число совпадало с событиями filename.
       if (Param2 and Int64($100000000)) = 0 then
         Inc(FScanFileCount);
     end
     else if FASameText(EventName, 'filename') then
     begin
-      // FreeArc reports only accepted files here; skipped files in the same
-      // solid block still contribute to its raw write counter.
+      // Событие filename приходит только для файлов, прошедших фильтр. Но при
+      // solid-распаковке счётчик записи учитывает и файлы, отброшенные фильтром.
       if FCurrentFileActive then
       begin
         Inc(FProgress.ProcessedFiles);
@@ -1041,7 +1038,7 @@ begin
       end;
       EventText := Utf8PointerToString(Str);
       FCurrentFile := EventText;
-      FCurrentFileActive := Param2 = 0; // Param2=1 means directory
+      FCurrentFileActive := Param2 = 0;
       if FCurrentFileActive then
         FCurrentFileRemaining := Param1
       else
@@ -1050,9 +1047,9 @@ begin
     end
     else if FASameText(EventName, 'write') then
     begin
-      // FreeArc-C's write value is cumulative for the whole archive. In a
-      // solid block it also advances while decoding files rejected by -i.
-      // Attribute each write delta only to the selected file currently open.
+      // Счётчик записи у FreeArc-C накопительный за весь архив. В solid-блоке
+      // он растёт и при декодировании файлов, отсеянных через -i, поэтому
+      // прирост записываем только на текущий выбранный файл.
       if Param1 >= FLastUnarcWrite then
         WriteDelta := Param1 - FLastUnarcWrite
       else
@@ -1075,9 +1072,9 @@ begin
     end
     else if FASameText(EventName, 'error') then
     begin
-      // Preserve an earlier wrapper-side error (for example, a password that
-      // does not fit the DLL buffer) instead of replacing it with the generic
-      // UNARC_ERR_TERMINATED callback emitted after returning 'q'.
+      // Не затираем ошибку, которую уже обнаружила обёртка (например, слишком
+      // длинный пароль). После возврата 'q' FreeArc-C присылает общий
+      // UNARC_ERR_TERMINATED, но здесь это лишь следствие остановки.
       if FErrorCode = 0 then
       begin
         FErrorCode := Integer(Param1);
@@ -1151,8 +1148,8 @@ begin
   if not FSpeedInitialized then
     Exit;
 
-  // A paused operation has no current throughput. Its active-time average and
-  // ETA remain unchanged until Resume adjusts the pause duration.
+  // На паузе текущая скорость равна нулю, но средняя скорость и ETA не должны
+  // ухудшаться из-за ожидания. При Resume время паузы исключается из расчёта.
   if FSpeedPauseActive then
     Exit;
 
@@ -1361,7 +1358,8 @@ begin
   SetProgressState(FAEXTRACT_STATE_PREPARING, FAEXTRACT_STAGE_PREPARING,
     0, '', 0);
 
-  // Pass 1: list every archive and calculate the common denominator.
+  // Сначала просматриваем все архивы, чтобы заранее узнать общий размер и число файлов.
+  // Так общий прогресс можно считать от полного объёма, а не только от текущего архива.
   for I := 0 to Length(FArchives) - 1 do
   begin
     if IsCancelRequested then
@@ -1464,7 +1462,7 @@ begin
     FLock.Leave;
   end;
 
-  // Pass 2: extract archives one by one.
+  // Когда общий объём посчитан, распаковываем архивы по очереди.
   for I := 0 to Length(FArchives) - 1 do
   begin
     if not WaitWhilePaused then
@@ -1600,8 +1598,8 @@ begin
   end;
 end;
 
-// Replacement for TThread.Finished: true once the worker thread has really
-// terminated (thread handle signaled) or was never started.
+// Проверяем именно дескриптор: состояние распаковки может уже измениться,
+// пока поток ещё завершает работу. Сигнал дескриптора означает, что он закончил.
 function TFAExtract.WorkerFinished: Boolean;
 begin
   Result := (FWorkerHandle = 0) or
