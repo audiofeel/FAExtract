@@ -1,24 +1,38 @@
 FAExtract-Demo — два зашифрованных архива
 
-В комплекте:
-  FAExtract-Demo.iss      — демонстрационный установщик Inno Setup;
-  MakeDemoArchive.ps1     — генератор двух тестовых архивов;
-  Run-MakeDemoArchive.cmd — запуск генератора двойным щелчком.
+Структура примера:
+  FAExtract-Demo.iss             — демонстрационный установщик Inno Setup;
+  Modules\FAExtractHandle.iss   — объявления интерфейса FAExtract;
+  Modules\FAExtract.Manifest.iss — учёт распакованных файлов для деинсталляции;
+  Modules\FAExtract.dll        — готовая Win64 DLL для демонстрации;
+  Unpack\unarc.dll             — движок FreeArc-C для демонстрации;
+  MakeDemoArchive\             — генератор тестовых архивов и arc.exe.
 
 Создание архивов
 ----------------
 
-1. Используйте Windows x64 arc.exe из FreeArc-C:
-   https://github.com/seb3773/freearc-c
+1. В каталоге MakeDemoArchive уже находится Win64 arc.exe из FreeArc-C.
+   Генератор автоматически ищет arc.exe рядом с собой, затем в каталогах
+   build\win64 и modern. Если нужно использовать другой файл, передайте
+   его путь через параметр -ArcExe:
 
-   Скрипт автоматически ищет arc.exe рядом с собой в корне, в
-   build\win64 или в modern. Если файл находится в другом месте,
-   запустите генератор с параметром:
+   .\Examples\MakeDemoArchive\MakeDemoArchive.ps1 -ArcExe "D:\FreeArc-C\build\win64\arc.exe"
 
-   .\MakeDemoArchive.ps1 -ArcExe "D:\FreeArc-C\build\win64\arc.exe"
+2. Для генерации архивов сразу в каталог вывода установщика выполните
+   команду из корня репозитория:
 
-2. Запустите Run-MakeDemoArchive.cmd или MakeDemoArchive.ps1.
-   По умолчанию в каталоге Output будут созданы:
+   .\Examples\MakeDemoArchive\MakeDemoArchive.ps1 -OutputDirectory "..\Output"
+
+   Относительный OutputDirectory считается от каталога самого скрипта.
+   Поэтому команда создаст архивы в Examples\Output — там же, где
+   FAExtract-Demo.iss задаёт OutputDir=Output для собранного Setup.exe.
+
+   Без параметра -OutputDirectory генератор создаёт папку Output рядом
+   с MakeDemoArchive.ps1: Examples\MakeDemoArchive\Output. В этом случае
+   перенесите готовые архивы в каталог с Setup.exe либо укажите нужный
+   путь параметром -OutputDirectory.
+
+3. По умолчанию будут созданы:
 
      data1.bin
      data2.bin
@@ -26,21 +40,23 @@ FAExtract-Demo — два зашифрованных архива
    Общий распакованный объём — 3 GiB, по 1.5 GiB на архив;
    всего 256 файлов, распределённых между двумя архивами.
 
-3. FreeArc-C автоматически добавляет к имени архива расширение .arc.
-   Поэтому при создании появляются data1.bin.arc и data2.bin.arc.
-   После успешного создания генератор переименовывает их в data1.bin
-   и data2.bin. Именно эти имена указаны в FAExtract-Demo.iss.
+4. FreeArc-C автоматически добавляет к переданному имени расширение .arc.
+   Поэтому сначала появляются data1.bin.arc и data2.bin.arc. После
+   успешного создания генератор переименовывает их в data1.bin и data2.bin.
+   Именно эти имена указаны в FAExtract-Demo.iss.
 
-4. Скомпилируйте FAExtract-Demo.iss. Благодаря OutputDir=Output архивы
-   будут находиться рядом с собранным установщиком.
+5. Скомпилируйте FAExtract-Demo.iss. Оба архива должны лежать рядом
+   с собранным FAExtract-Demo.exe: установщик ищет их через {src}.
 
 Оба архива используют шифрование -hp и один пароль: test123.
 Он задан в генераторе и в FAExtract-Demo.iss через #define Password.
 
 Для повторной генерации с заменой имеющихся архивов используйте:
 
-  .\MakeDemoArchive.ps1 -Force
+  .\Examples\MakeDemoArchive\MakeDemoArchive.ps1 -OutputDirectory "..\Output" -Force
 
 По умолчанию генератор создаёт 3 GiB распакованных данных и использует
-256 файлов. Размер набора и число файлов можно изменить параметрами
--SizeGB и -FileCount.
+256 файлов. Размер набора, число файлов и количество потоков можно
+изменить параметрами -SizeGB, -FileCount и -Threads. Параметр -NoPause
+отключает ожидание Enter в конце скрипта. Резервный запуск через
+Run-MakeDemoArchive.cmd использует каталог Output рядом с самим скриптом.
