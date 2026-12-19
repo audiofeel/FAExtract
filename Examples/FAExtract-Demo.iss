@@ -41,9 +41,6 @@ Source: "Unpack\unarc.dll"; Flags: dontcopy
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"; Check: ShouldCreateShortcuts
 Name: "{commondesktop}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"; Check: ShouldCreateShortcuts
 
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}"
-
 [Code]
 #include "Modules\FAExtractHandle.iss"
 
@@ -53,8 +50,6 @@ function FAGetTickCount64: Int64;
 var
   Extractor: FFAExtract;
   EngineInitError: String;
-  QueueErrorMessage: String;
-  AppDirExisted: Boolean;
   ExtractRunning: Boolean;
   CancelRequested: Boolean;
   ExtractionError: Boolean;
@@ -79,6 +74,9 @@ var
   ArchiveProgressBar: TNewProgressBar;
   PauseButton: TButton;
   StopButton: TButton;
+
+{ Модуль ведёт отдельный манифест для AppId этого установщика. }
+#include "Modules\FAExtract.Manifest.iss"
 
 function ShouldCreateShortcuts: Boolean;
 begin
@@ -217,7 +215,8 @@ begin
   State := Extractor.GetState;
   PauseButton.Enabled := ExtractRunning and not CancelRequested and
     (State in [FAEXTRACT_STATE_EXTRACTING, FAEXTRACT_STATE_PAUSED]);
-  StopButton.Enabled := ExtractRunning and not CancelRequested;
+  StopButton.Enabled := ExtractRunning and not CancelRequested and
+    (State in [FAEXTRACT_STATE_EXTRACTING, FAEXTRACT_STATE_PAUSED]);
 
   if State = FAEXTRACT_STATE_PAUSED then
     PauseButton.Caption := 'Продолжить'
@@ -327,18 +326,42 @@ begin
 end;
 
 procedure RequestExtractionCancel;
+var
+  State: Integer;
+  WasPaused: Boolean;
 begin
   if (Extractor = nil) or not ExtractRunning or CancelRequested then
     Exit;
 
-  if MsgBox('Прервать распаковку? Созданный установщиком каталог будет удалён.',
+  State := Extractor.GetState;
+
+  if not (State in [FAEXTRACT_STATE_EXTRACTING,
+    FAEXTRACT_STATE_PAUSED]) then
+    Exit;
+
+  WasPaused := State = FAEXTRACT_STATE_PAUSED;
+
+  { Приостанавливаем распаковку на время подтверждения. }
+  if State = FAEXTRACT_STATE_EXTRACTING then
+  begin
+    Extractor.Pause;
+
+    if Extractor.GetState <> FAEXTRACT_STATE_PAUSED then
+      Exit;
+  end;
+
+  if MsgBox(
+    'Прервать распаковку?',
     mbConfirmation, MB_YESNO) = IDYES then
   begin
     CancelRequested := True;
     Extractor.Cancel;
     WizardForm.StatusLabel.Caption := 'Остановка распаковки...';
-    UpdateProgressButtons;
-  end;
+  end
+  else if not WasPaused then
+    Extractor.Resume;
+
+  UpdateProgressButtons;
 end;
 
 procedure StopButtonClick(Sender: TObject);
@@ -541,15 +564,6 @@ begin
   end;
 end;
 
-function NextButtonClick(CurPageID: Integer): Boolean;
-begin
-  Result := True;
-
-  { Каталог уже выбран; проверяем его до начала установки. }
-  if CurPageID = wpSelectDir then
-    AppDirExisted := DirExists(WizardDirValue);
-end;
-
 procedure InitializeWizard;
 begin
   { Сначала помещаем unarc.dll в tmp; конструктор FAExtract сразу загружает её. }
@@ -563,6 +577,8 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  UninstallResult: Integer;
 begin
   if CurStep = ssInstall then
   begin
@@ -603,6 +619,17 @@ begin
     ExtractionCancelled := ExtractionResult = FAEXTRACT_RESULT_CANCELLED;
     ExtractionError := not ExtractionSucceeded;
 
+    { Сохраняем перечень завершённых файлов даже при отмене или ошибке.
+      При деинсталляции будут удалены только пути из этого манифеста. }
+    if not FAExtractManifestSave(
+      Extractor, ExpandConstant('{app}')) then
+    begin
+      MsgBox(
+        'Не удалось сохранить манифест распакованных файлов.' + #13#10 +
+        'При деинсталляции очистка может быть неполной.',
+        mbError, MB_OK);
+    end;
+
     if ExtractionError and not ExtractionCancelled then
     begin
       if ExtractionExceptionMessage <> '' then
@@ -617,15 +644,40 @@ begin
       MsgBox('Оба тестовых архива успешно распакованы.', mbInformation, MB_OK);
   end;
 
-  if (CurStep = ssPostInstall) and ExtractionError then
+  if CurStep = ssPostInstall then
   begin
-    { Не удаляем каталог, который существовал до запуска установщика. }
-    if not AppDirExisted then
+    if ExtractionError then
     begin
-      DelTree(ExpandConstant('{app}'), True, True, True);
-      RemoveDir(ExpandConstant('{app}'));
-      CleanupSucceeded := not DirExists(ExpandConstant('{app}'));
+      { К ssPostInstall Inno Setup уже создал файл деинсталлятора и сохранил журнал.
+        При ошибке или отмене запускаем штатную тихую деинсталляцию: Inno Setup
+        удалит зарегистрированные файлы, а обработчик ниже — файлы из манифеста. }
+      if not Exec(
+        ExpandConstant('{uninstallexe}'),
+        '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART',
+        '',
+        SW_HIDE,
+        ewWaitUntilTerminated,
+        UninstallResult) then
+      begin
+        CleanupSucceeded := False;
+      end
+      else
+      begin
+        CleanupSucceeded := UninstallResult = 0;
+      end;
     end;
+
+    Exit;
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    { Удаляем только файлы из манифеста текущего AppId. Остальные файлы
+      сохраняются; из каталогов удаляются только ставшие пустыми. }
+    FAExtractManifestUninstall(ExpandConstant('{app}'));
   end;
 end;
 
@@ -641,17 +693,13 @@ begin
       if CleanupSucceeded then
         WizardForm.FinishedLabel.Caption :=
           'Распаковка отменена пользователем.' + #13#10 +
-          'Все файлы удалены, ярлыки не созданы.'
-      else if AppDirExisted then
-        WizardForm.FinishedLabel.Caption :=
-          'Распаковка отменена пользователем.' + #13#10 +
-          'Каталог установки существовал до запуска и не был очищен,' + #13#10 +
-          'чтобы сохранить находившиеся в нём файлы. Ярлыки не созданы.'
+          'Файлы из манифеста удалены, остальные файлы сохранены.' + #13#10 +
+          'Ярлыки не созданы.'
       else
         WizardForm.FinishedLabel.Caption :=
           'Распаковка отменена пользователем.' + #13#10 +
-          'Не удалось полностью удалить каталог установки.' + #13#10 +
-          'Ярлыки не созданы.';
+          'Не удалось выполнить автоматическую очистку.' + #13#10 +
+          'Проверьте каталог установки вручную.';
     end
     else
     begin
@@ -659,19 +707,13 @@ begin
       if CleanupSucceeded then
         WizardForm.FinishedLabel.Caption :=
           'Во время распаковки произошла ошибка.' + #13#10 +
-          'Файлы удалены, ярлыки не созданы.' + #13#10 +
-          'Устраните ошибку и попробуйте ещё раз.'
-      else if AppDirExisted then
-        WizardForm.FinishedLabel.Caption :=
-          'Во время распаковки произошла ошибка.' + #13#10 +
-          'Каталог установки существовал до запуска и не был очищен,' + #13#10 +
-          'чтобы сохранить находившиеся в нём файлы. Ярлыки не созданы.' + #13#10 +
-          'Устраните ошибку и попробуйте ещё раз.'
+          'Файлы из манифеста удалены, остальные файлы сохранены.' + #13#10 +
+          'Ярлыки не созданы. Устраните ошибку и попробуйте ещё раз.'
       else
         WizardForm.FinishedLabel.Caption :=
           'Во время распаковки произошла ошибка.' + #13#10 +
-          'Не удалось полностью удалить каталог установки.' + #13#10 +
-          'Ярлыки не созданы. Устраните ошибку и попробуйте ещё раз.';
+          'Не удалось выполнить автоматическую очистку.' + #13#10 +
+          'Проверьте каталог установки вручную.';
     end;
   end;
 end;
