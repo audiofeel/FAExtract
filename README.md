@@ -122,7 +122,7 @@ FAExtract загружает `unarc.dll` **из каталога, в котор�
   FAExtract.dll
   unarc.dll
   arc.ini             ; если нужна конфигурация FreeArc-C
-  srep64.exe          ; пример внешнего кодека, если он указан в arc.ini
+  external_codec.exe ; пример внешнего кодека, если он указан в arc.ini
   другие_кодеки.exe   ; при необходимости
 ```
 
@@ -146,7 +146,7 @@ FAExtract собирается как Win64 DLL. Для вызова из Inno S
 - порядок методов и их сигнатуры;
 - типы строк и соглашения вызова;
 - упаковку и порядок полей `TFAExtractProgress` и `TFAExtractArchiveInfo`;
-- тип callback `TFAExtractProgressEvent = procedure of object`.
+- тип callback: в Delphi-объявлении это `TFAExtractProgressEvent = procedure of object`; в Pascal Script-обёртке примера `Examples/Modules/FAExtractHandle.iss` он объявлен как `procedure`, согласно синтаксису Inno Setup.
 
 Готовые объявления интерфейса находятся в [`Examples/Modules/FAExtractHandle.iss`](Examples/Modules/FAExtractHandle.iss), демонстрационный установщик — в [`Examples/FAExtract-Demo.iss`](Examples/FAExtract-Demo.iss), инструкция — в [`Examples/README.txt`](Examples/README.txt). В примере используется штатный интерфейс Inno Setup и прямой вызов `ExtractAll(OutputDir, @ExtractProgressCallback)` — без таймера и периодического опроса прогресса. Для учёта распакованных файлов демонстрация подключает отдельный модуль `Examples/Modules/FAExtract.Manifest.iss`.
 
@@ -172,7 +172,7 @@ FAExtract собирается как Win64 DLL. Для вызова из Inno S
 - [`Examples/MakeDemoArchive/MakeDemoArchive.ps1`](Examples/MakeDemoArchive/MakeDemoArchive.ps1) — генератор `data1.bin` и `data2.bin`. По умолчанию он создаёт 3 GiB распакованных данных в 256 файлах; оба архива используют пароль `test123`.
 - [`Examples/MakeDemoArchive/Run-MakeDemoArchive.cmd`](Examples/MakeDemoArchive/Run-MakeDemoArchive.cmd) — запуск генератора двойным щелчком.
 
-Для демонстрационного установщика архивы `data1.bin` и `data2.bin` должны находиться рядом с `FAExtract-Demo.exe`. Чтобы генератор сразу поместил их в каталог `Examples/Output`, используйте параметр `-OutputDirectory "..\\Output"`; подробности приведены в инструкции примера. Генератор также поддерживает параметры `-SizeGB`, `-FileCount`, `-Threads`, `-Force` и `-ArcExe`.
+Для демонстрационного установщика архивы `data1.bin` и `data2.bin` должны находиться рядом с `FAExtract-Demo.exe`. Чтобы генератор сразу поместил их в каталог `Examples/Output`, используйте параметр `-OutputDirectory "..\Output"`; подробности приведены в инструкции примера. Генератор также поддерживает параметры `-SizeGB`, `-FileCount`, `-Threads`, `-Force` и `-ArcExe`.
 
 ## Сборка FAExtract
 
