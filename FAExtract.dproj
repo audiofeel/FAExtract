@@ -84,8 +84,9 @@
         <VerInfo_IncludeVerInfo>true</VerInfo_IncludeVerInfo>
         <VerInfo_MajorVer>0</VerInfo_MajorVer>
         <VerInfo_MinorVer>3</VerInfo_MinorVer>
-        <VerInfo_Keys>CompanyName=;FileDescription=$(MSBuildProjectName);FileVersion=0.3.0.0;InternalName=;LegalCopyright=;LegalTrademarks=;OriginalFilename=;ProgramID=;ProductName=;ProductVersion=1.0.0.0;Comments=</VerInfo_Keys>
+        <VerInfo_Keys>CompanyName=audiofeel;FileDescription=$(MSBuildProjectName);FileVersion=0.3.0.1;InternalName=;LegalCopyright=Copyright © 2026 - 2027 audiofeel;LegalTrademarks=;OriginalFilename=;ProgramID=;ProductName=FAExtract;ProductVersion=0.3.0.1;Comments=Thank you for using FAExtract!</VerInfo_Keys>
         <VerInfo_DLL>true</VerInfo_DLL>
+        <VerInfo_Build>1</VerInfo_Build>
     </PropertyGroup>
     <ItemGroup>
         <DelphiCompile Include="$(MainSource)">

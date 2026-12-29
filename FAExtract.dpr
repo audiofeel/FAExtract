@@ -9,6 +9,4 @@ uses
 
 {$R FAExtract.res}
 
-begin
-//
 end.
