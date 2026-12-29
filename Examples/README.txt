@@ -4,9 +4,22 @@ FAExtract-Demo — два зашифрованных архива
   FAExtract-Demo.iss             — демонстрационный установщик Inno Setup;
   Modules\FAExtractHandle.iss   — объявления интерфейса FAExtract;
   Modules\FAExtract.Manifest.iss — учёт распакованных файлов для деинсталляции;
-  Modules\FAExtract.dll        — готовая Win64 DLL для демонстрации;
+  ..\Win64\Release\FAExtract.dll — DLL, собранная из корневого проекта;
   Unpack\unarc.dll             — движок FreeArc-C для демонстрации;
   MakeDemoArchive\             — генератор тестовых архивов и arc.exe.
+
+Сборка DLL
+----------
+
+Перед компиляцией FAExtract-Demo.iss необходимо собрать актуальную DLL:
+
+1. Откройте FAExtract.dproj в RAD Studio 13.2 Florence.
+2. Выберите платформу Win64 и конфигурацию Release.
+3. Выполните Build.
+4. Убедитесь, что файл Win64\Release\FAExtract.dll создан.
+
+FAExtract-Demo.iss использует именно эту DLL. Старый бинарный файл
+Examples\Modules\FAExtract.dll в демонстрационном установщике не используется.
 
 Создание архивов
 ----------------

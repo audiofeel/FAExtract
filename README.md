@@ -130,11 +130,11 @@ FAExtract загружает `unarc.dll` **из каталога, в котор�
 
 Во время вызова `unarc_run` FAExtract временно добавляет каталог своей DLL в переменную окружения `PATH`. Это позволяет FreeArc-C запускать внешние кодеки по имени исполняемого файла. После завершения вызова исходное значение `PATH` восстанавливается.
 
-Кроме того, FAExtract добавляет к аргументам FreeArc-C параметр `-w` с каталогом своей DLL. Он используется как базовый каталог временной рабочей области FreeArc-C.
+Для каждого вызова `ExtractAll` каталог временной рабочей области задаётся обязательным параметром `WorkDirectory`. FAExtract передаёт его FreeArc-C как `-w<DIR>`; этот путь используется для временных рабочих файлов при анализе и распаковке. Он не связан с каталогом DLL и может находиться на другом диске. Каталог создаётся автоматически, если его ещё нет. Пустое значение считается ошибкой.
 
 **Архивы копировать в `{tmp}` не требуется.** `AddArchive` получает путь к исходному архиву, преобразует его в полный путь и проверяет существование файла. Сам архив остаётся на исходном месте.
 
-> В репозитории есть готовые бинарные файлы для демонстрации: `FAExtract.dll` — `Examples/Modules`, `unarc.dll` — `Examples/Unpack`, `arc.exe` — `Examples/MakeDemoArchive`. Это файлы примера, а не результат сборки вашего проекта. `arc.ini` и внешние кодеки в репозиторий не входят. Для собственного установщика используйте собранную под ваш проект FAExtract.dll и совместимую Win64 `unarc.dll`. При распространении внешних кодеков учитывайте их лицензии.
+> В репозитории находятся демонстрационные бинарные файлы: `unarc.dll` — `Examples/Unpack`, `arc.exe` — `Examples/MakeDemoArchive`. Для актуального интерфейса FAExtract сначала соберите корневой `FAExtract.dproj` (Win64/Release): результат `Win64/Release/FAExtract.dll` используется демонстрационным `Examples/FAExtract-Demo.iss`. Старый бинарный файл `Examples/Modules/FAExtract.dll` оставлен в репозитории, но текущим примером не загружается. `arc.ini` и внешние кодеки в репозиторий не входят. При распространении внешних кодеков учитывайте их лицензии.
 
 ## Подключение из Inno Setup
 
@@ -148,7 +148,7 @@ FAExtract собирается как Win64 DLL. Для вызова из Inno S
 - упаковку и порядок полей `TFAExtractProgress` и `TFAExtractArchiveInfo`;
 - тип callback: в Delphi-объявлении это `TFAExtractProgressEvent = procedure of object`; в Pascal Script-обёртке примера `Examples/Modules/FAExtractHandle.iss` он объявлен как `procedure`, согласно синтаксису Inno Setup.
 
-Готовые объявления интерфейса находятся в [`Examples/Modules/FAExtractHandle.iss`](Examples/Modules/FAExtractHandle.iss), демонстрационный установщик — в [`Examples/FAExtract-Demo.iss`](Examples/FAExtract-Demo.iss), инструкция — в [`Examples/README.txt`](Examples/README.txt). В примере используется штатный интерфейс Inno Setup и прямой вызов `ExtractAll(OutputDir, @ProgressCallback)` — без таймера и периодического опроса прогресса. Для учёта распакованных файлов демонстрация подключает отдельный модуль `Examples/Modules/FAExtract.Manifest.iss`.
+Готовые объявления интерфейса находятся в [`Examples/Modules/FAExtractHandle.iss`](Examples/Modules/FAExtractHandle.iss), демонстрационный установщик — в [`Examples/FAExtract-Demo.iss`](Examples/FAExtract-Demo.iss), инструкция — в [`Examples/README.txt`](Examples/README.txt). В примере используется штатный интерфейс Inno Setup и прямой вызов `ExtractAll(OutputDir, WorkDirectory, @ProgressCallback)` — без таймера и периодического опроса прогресса. Для учёта распакованных файлов демонстрация подключает отдельный модуль `Examples/Modules/FAExtract.Manifest.iss`.
 
 ## Учёт распакованных файлов и деинсталляция
 
@@ -221,7 +221,7 @@ function InitFAExtract: FFAExtract; stdcall;
 | `AddArchiveFolder(ArchiveName, Password, FolderInArchive)` | Добавить в очередь только выбранную папку архива и её содержимое. |
 | `ClearArchives()` | Очистить очередь. |
 | `GetArchiveCount()` | Получить количество архивов в очереди. |
-| `ExtractAll(OutputDirectory, Callback)` | Выполнить анализ и распаковку очереди. |
+| `ExtractAll(OutputDirectory, WorkDirectory, Callback)` | Выполнить анализ и распаковку очереди. `WorkDirectory` — обязательный каталог временных рабочих файлов FreeArc-C. |
 | `GetProgress(Progress)` | Получить структуру текущего прогресса. |
 | `GetCurrentArchive()` | Получить путь текущего архива. |
 | `GetCurrentFile()` | Получить имя текущего файла. |
@@ -296,6 +296,7 @@ function InitFAExtract: FFAExtract; stdcall;
 | `-10010` | `FAEXTRACT_ERR_PASSWORD_TOO_LONG` |
 | `-10011` | `FAEXTRACT_ERR_INVALID_ARCHIVE_INDEX` |
 | `-10012` | `FAEXTRACT_ERR_INVALID_ARCHIVE_FOLDER` |
+| `-10013` | `FAEXTRACT_ERR_WORK_DIRECTORY` |
 
 ## Ограничения
 

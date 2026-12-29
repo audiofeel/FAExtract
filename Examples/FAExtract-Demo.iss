@@ -31,8 +31,9 @@ UsePreviousGroup=False
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
-; FAExtract.dll загружается через @files: и автоматически извлекается в {tmp}.
-Source: "Modules\FAExtract.dll"; Flags: dontcopy
+; Актуальная DLL должна быть собрана из FAExtract.dproj (Win64\Release).
+; @files: автоматически извлечёт её из установщика в {tmp}.
+Source: "..\Win64\Release\FAExtract.dll"; Flags: dontcopy
 
 ; FAExtract ищет unarc.dll в том же каталоге, где расположена FAExtract.dll.
 Source: "Unpack\unarc.dll"; Flags: dontcopy
@@ -602,8 +603,10 @@ begin
 
     try
       try
+        { WorkDirectory должен находиться на диске с достаточным свободным местом.
+          В примере используется каталог установки; его можно заменить, например, на D:\FAExtractWork. }
         ExtractionResult := Extractor.ExtractAll(ExpandConstant('{app}'),
-          @ProgressCallback);
+          ExpandConstant('{app}'), @ProgressCallback);
       except
         ExtractionExceptionMessage := GetExceptionMessage;
         ExtractionResult := FAEXTRACT_RESULT_FAILED;
