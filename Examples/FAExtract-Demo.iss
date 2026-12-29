@@ -22,7 +22,7 @@ OutputDir=Output
 OutputBaseFilename=FAExtract-Demo
 SetupIconFile=Files\setup.ico
 SetupArchitecture=x64
-WizardStyle=modern dark windows11
+WizardStyle=modern dark
 ExtraDiskSpaceRequired=3221225472
 UsePreviousAppDir=False
 UsePreviousGroup=False
@@ -33,7 +33,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [Files]
 ; Актуальная DLL должна быть собрана из FAExtract.dproj (Win64\Release).
 ; @files: автоматически извлечёт её из установщика в {tmp}.
-Source: "..\Win64\Release\FAExtract.dll"; Flags: dontcopy
+Source: "Modules\FAExtract.dll"; Flags: dontcopy
 
 ; FAExtract ищет unarc.dll в том же каталоге, где расположена FAExtract.dll.
 Source: "Unpack\unarc.dll"; Flags: dontcopy
@@ -97,6 +97,7 @@ begin
   Result := IntToStr(Scaled div 100) + '.';
   if Fraction < 10 then
     Result := Result + '0';
+
   Result := Result + IntToStr(Fraction);
 end;
 
@@ -125,6 +126,7 @@ begin
     Result := Result + IntToStr(Minutes) + ':';
     if Remaining < 10 then
       Result := Result + '0';
+
     Result := Result + IntToStr(Remaining);
   end;
 end;
@@ -133,16 +135,24 @@ function FormatPercent(Value: Extended): String;
 var
   P: Integer;
 begin
-  if Value < 0 then Value := 0;
-  if Value > 100 then Value := 100;
+  if Value < 0 then 
+    Value := 0;
+
+  if Value > 100 then 
+    Value := 100;
+
   P := Round(Value * 10);
   Result := IntToStr(P div 10) + '.' + IntToStr(P mod 10) + '%';
 end;
 
 function PercentToPosition(Value: Extended): Integer;
 begin
-  if Value < 0 then Value := 0;
-  if Value > 100 then Value := 100;
+  if Value < 0 then 
+    Value := 0;
+
+  if Value > 100 then 
+    Value := 100;
+
   Result := Round(Value * 10);
 end;
 
@@ -162,8 +172,7 @@ begin
   ArchivePath := ExpandConstant('{src}\{#DemoArchive1}');
   if not FileExists(ArchivePath) then
   begin
-    Result := 'Не найден первый тестовый архив:' + #13#10 + ArchivePath + #13#10 + #13#10 +
-      'Положите ' + '{#DemoArchive1}' + ' рядом с Setup.exe.';
+    Result := 'Не найден первый тестовый архив:' + #13#10 + ArchivePath + #13#10 + #13#10 + 'Положите ' + '{#DemoArchive1}' + ' рядом с Setup.exe.';
     Exit;
   end;
 
@@ -177,24 +186,21 @@ begin
   Code := Extractor.AddArchive(ArchivePath, '{#Password}');
   if Code <> FAEXTRACT_OK then
   begin
-    Result := 'Не удалось добавить первый архив в очередь.' + #13#10 +
-      'Код: ' + IntToStr(Code) + #13#10 + Extractor.GetErrorMessage;
+    Result := 'Не удалось добавить первый архив в очередь.' + #13#10 + 'Код: ' + IntToStr(Code) + #13#10 + Extractor.GetErrorMessage;
     Exit;
   end;
 
   ArchivePath := ExpandConstant('{src}\{#DemoArchive2}');
   if not FileExists(ArchivePath) then
   begin
-    Result := 'Не найден второй тестовый архив:' + #13#10 + ArchivePath + #13#10 + #13#10 +
-      'Положите ' + '{#DemoArchive2}' + ' рядом с Setup.exe.';
+    Result := 'Не найден второй тестовый архив:' + #13#10 + ArchivePath + #13#10 + #13#10 + 'Положите ' + '{#DemoArchive2}' + ' рядом с Setup.exe.';
     Exit;
   end;
 
   Code := Extractor.AddArchive(ArchivePath, '{#Password}');
   if Code <> FAEXTRACT_OK then
   begin
-    Result := 'Не удалось добавить второй архив в очередь.' + #13#10 +
-      'Код: ' + IntToStr(Code) + #13#10 + Extractor.GetErrorMessage;
+    Result := 'Не удалось добавить второй архив в очередь.' + #13#10 + 'Код: ' + IntToStr(Code) + #13#10 + Extractor.GetErrorMessage;
     Exit;
   end;
 
@@ -214,10 +220,8 @@ begin
   end;
 
   State := Extractor.GetState;
-  PauseButton.Enabled := ExtractRunning and not CancelRequested and
-    (State in [FAEXTRACT_STATE_EXTRACTING, FAEXTRACT_STATE_PAUSED]);
-  StopButton.Enabled := ExtractRunning and not CancelRequested and
-    (State in [FAEXTRACT_STATE_EXTRACTING, FAEXTRACT_STATE_PAUSED]);
+  PauseButton.Enabled := ExtractRunning and not CancelRequested and (State in [FAEXTRACT_STATE_EXTRACTING, FAEXTRACT_STATE_PAUSED]);
+  StopButton.Enabled := ExtractRunning and not CancelRequested and (State in [FAEXTRACT_STATE_EXTRACTING, FAEXTRACT_STATE_PAUSED]);
 
   if State = FAEXTRACT_STATE_PAUSED then
     PauseButton.Caption := 'Продолжить'
@@ -260,15 +264,12 @@ begin
   if ArchiveName = '' then
     CurrentArchiveLabel.Caption := 'Текущий архив: —'
   else
-    CurrentArchiveLabel.Caption := 'Архив ' + IntToStr(P.ArchiveIndex) +
-      ' из ' + IntToStr(P.ArchiveCount) + ': ' + ExtractFileName(ArchiveName);
+    CurrentArchiveLabel.Caption := 'Архив ' + IntToStr(P.ArchiveIndex) + ' из ' + IntToStr(P.ArchiveCount) + ': ' + ExtractFileName(ArchiveName);
 
   if FileName = '' then
     CurrentFileLabel.Caption := 'Файл: —'
   else
-    CurrentFileLabel.Caption := 'Файл: ' +
-      MinimizePathName(FileName, CurrentFileLabel.Font,
-        CurrentFileLabel.Width - ScaleX(8));
+    CurrentFileLabel.Caption := 'Файл: ' + MinimizePathName(FileName, CurrentFileLabel.Font, CurrentFileLabel.Width - ScaleX(8));
 
   TotalProgressBar.Position := PercentToPosition(P.OverallPercent);
   TotalPct.Caption := FormatPercent(P.OverallPercent);
@@ -287,23 +288,18 @@ begin
   end
   else
   begin
-    CurrentSpeedLabel.Caption := 'Текущая скорость: ' +
-      FormatFixed2(P.CurrentSpeedBytesPerSec / 1048576.0) + ' МБ/с';
-    AverageSpeedLabel.Caption := 'Средняя скорость: ' +
-      FormatFixed2(P.AverageSpeedBytesPerSec / 1048576.0) + ' МБ/с';
+    CurrentSpeedLabel.Caption := 'Текущая скорость: ' + FormatFixed2(P.CurrentSpeedBytesPerSec / 1048576.0) + ' МБ/с';
+    AverageSpeedLabel.Caption := 'Средняя скорость: ' + FormatFixed2(P.AverageSpeedBytesPerSec / 1048576.0) + ' МБ/с';
   end;
 
-  FilesLabel.Caption := 'Файлы: ' + IntToStr(P.ProcessedFiles) +
-    ' из ' + IntToStr(P.TotalFiles) + '    В архиве: ' +
-    IntToStr(P.ArchiveProcessedFiles) + ' из ' + IntToStr(P.ArchiveFileCount);
+  FilesLabel.Caption := 'Файлы: ' + IntToStr(P.ProcessedFiles) + ' из ' + IntToStr(P.TotalFiles) + '    В архиве: ' + IntToStr(P.ArchiveProcessedFiles) + ' из ' + IntToStr(P.ArchiveFileCount);
 
   InfoCode := FAEXTRACT_ERR_INVALID_STATE;
   if P.ArchiveIndex > 0 then
     InfoCode := Extractor.GetArchiveInfo(P.ArchiveIndex - 1, Info);
 
   if InfoCode = FAEXTRACT_OK then
-    ArchiveInfoLabel.Caption := 'Размер: ' + FormatSizeMB(Info.OriginalSize) +
-      '    Сжатый: ' + FormatSizeMB(Info.CompressedSize)
+    ArchiveInfoLabel.Caption := 'Размер: ' + FormatSizeMB(Info.OriginalSize) + '    Сжатый: ' + FormatSizeMB(Info.CompressedSize)
   else
     ArchiveInfoLabel.Caption := 'Размер архива: анализ выполняется...';
 
@@ -351,9 +347,7 @@ begin
       Exit;
   end;
 
-  if MsgBox(
-    'Прервать распаковку?',
-    mbConfirmation, MB_YESNO) = IDYES then
+  if MsgBox('Прервать распаковку?', mbConfirmation, MB_YESNO) = IDYES then
   begin
     CancelRequested := True;
     Extractor.Cancel;
@@ -605,8 +599,7 @@ begin
       try
         { WorkDirectory должен находиться на диске с достаточным свободным местом.
           В примере используется каталог установки; его можно заменить, например, на D:\FAExtractWork. }
-        ExtractionResult := Extractor.ExtractAll(ExpandConstant('{app}'),
-          ExpandConstant('{app}'), @ProgressCallback);
+        ExtractionResult := Extractor.ExtractAll(ExpandConstant('{app}'), ExpandConstant('{app}'), @ProgressCallback);
       except
         ExtractionExceptionMessage := GetExceptionMessage;
         ExtractionResult := FAEXTRACT_RESULT_FAILED;
@@ -627,21 +620,15 @@ begin
     if not FAExtractManifestSave(
       Extractor, ExpandConstant('{app}')) then
     begin
-      MsgBox(
-        'Не удалось сохранить манифест распакованных файлов.' + #13#10 +
-        'При деинсталляции очистка может быть неполной.',
-        mbError, MB_OK);
+      MsgBox('Не удалось сохранить манифест распакованных файлов.' + #13#10 + 'При деинсталляции очистка может быть неполной.', mbError, MB_OK);
     end;
 
     if ExtractionError and not ExtractionCancelled then
     begin
       if ExtractionExceptionMessage <> '' then
-        MsgBox('Во время распаковки произошла ошибка.' + #13#10 +
-          ExtractionExceptionMessage, mbError, MB_OK)
+        MsgBox('Во время распаковки произошла ошибка.' + #13#10 + ExtractionExceptionMessage, mbError, MB_OK)
       else
-        MsgBox('Во время распаковки произошла ошибка.' + #13#10 +
-          'Код: ' + IntToStr(Extractor.GetErrorCode) + #13#10 +
-          Extractor.GetErrorMessage, mbError, MB_OK);
+        MsgBox('Во время распаковки произошла ошибка.' + #13#10 + 'Код: ' + IntToStr(Extractor.GetErrorCode) + #13#10 + Extractor.GetErrorMessage, mbError, MB_OK);
     end
     else if ExtractionSucceeded then
       MsgBox('Оба тестовых архива успешно распакованы.', mbInformation, MB_OK);
@@ -654,13 +641,7 @@ begin
       { К ssPostInstall Inno Setup уже создал файл деинсталлятора и сохранил журнал.
         При ошибке или отмене запускаем штатную тихую деинсталляцию: Inno Setup
         удалит зарегистрированные файлы, а обработчик ниже — файлы из манифеста. }
-      if not Exec(
-        ExpandConstant('{uninstallexe}'),
-        '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART',
-        '',
-        SW_HIDE,
-        ewWaitUntilTerminated,
-        UninstallResult) then
+      if not Exec(ExpandConstant('{uninstallexe}'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, UninstallResult) then
       begin
         CleanupSucceeded := False;
       end
@@ -694,29 +675,17 @@ begin
     begin
       WizardForm.Caption := 'Распаковка отменена';
       if CleanupSucceeded then
-        WizardForm.FinishedLabel.Caption :=
-          'Распаковка отменена пользователем.' + #13#10 +
-          'Файлы из манифеста удалены, остальные файлы сохранены.' + #13#10 +
-          'Ярлыки не созданы.'
+        WizardForm.FinishedLabel.Caption := 'Распаковка отменена пользователем.' + #13#10 + 'Файлы из манифеста удалены, остальные файлы сохранены.' + #13#10 + 'Ярлыки не созданы.'
       else
-        WizardForm.FinishedLabel.Caption :=
-          'Распаковка отменена пользователем.' + #13#10 +
-          'Не удалось выполнить автоматическую очистку.' + #13#10 +
-          'Проверьте каталог установки вручную.';
+        WizardForm.FinishedLabel.Caption := 'Распаковка отменена пользователем.' + #13#10 + 'Не удалось выполнить автоматическую очистку.' + #13#10 + 'Проверьте каталог установки вручную.';
     end
     else
     begin
       WizardForm.Caption := 'Ошибка распаковки';
       if CleanupSucceeded then
-        WizardForm.FinishedLabel.Caption :=
-          'Во время распаковки произошла ошибка.' + #13#10 +
-          'Файлы из манифеста удалены, остальные файлы сохранены.' + #13#10 +
-          'Ярлыки не созданы. Устраните ошибку и попробуйте ещё раз.'
+        WizardForm.FinishedLabel.Caption :=  'Во время распаковки произошла ошибка.' + #13#10 + 'Файлы из манифеста удалены, остальные файлы сохранены.' + #13#10 + 'Ярлыки не созданы. Устраните ошибку и попробуйте ещё раз.'
       else
-        WizardForm.FinishedLabel.Caption :=
-          'Во время распаковки произошла ошибка.' + #13#10 +
-          'Не удалось выполнить автоматическую очистку.' + #13#10 +
-          'Проверьте каталог установки вручную.';
+        WizardForm.FinishedLabel.Caption := 'Во время распаковки произошла ошибка.' + #13#10 + 'Не удалось выполнить автоматическую очистку.' + #13#10 + 'Проверьте каталог установки вручную.';
     end;
   end;
 end;
